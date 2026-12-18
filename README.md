@@ -22,13 +22,13 @@ en temps réel, grâce au CRDT Yrs.
 ```
 cargo test --workspace   # le moteur, le modèle, le document partagé, le serveur
 trunk serve              # la page seule, http://localhost:8091
-~/git/geiger-server/deploy scenar   # publie sur https://scenar.geiger.ink
+~/git/rtx/geiger/deploy scenar   # publie sur https://scenar.geiger.ink
 ```
 
 En production, Caddy sert `dist/` (toute adresse inconnue rend
 `index.html`) et passe `/api/*` à `scenar-server`, un conteneur sans réseau
 du compte `geiger` qui sert la socket que systemd lui passe (scénarios dans
-`~geiger/data/scenar/` ; voir `~/git/geiger-server`).
+`~geiger/data/scenar/` ; voir `~/git/rtx/geiger`).
 
 ## Licence
 
