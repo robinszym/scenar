@@ -16,6 +16,7 @@ mod popup;
 mod script;
 mod timeline;
 mod tools;
+mod versions;
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -100,6 +101,7 @@ pub fn App() -> impl IntoView {
                                 <button class="row link" class:sel=move || st.tab.get() == tab
                                     on:click=move |ev| st.show_tab(tab, beside(&ev))>
                                     <span class="label">{tab.name()}</span>
+                                    {(tab == Tab::Versions).then(|| versions::badge(st))}
                                 </button>
                             }
                         })

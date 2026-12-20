@@ -4,8 +4,8 @@
 //! browser opened, which the Fichier tab shows.
 
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
 use scenar::model::{Level, Live};
+use wasm_bindgen::JsCast;
 
 use super::more;
 use crate::dnd;

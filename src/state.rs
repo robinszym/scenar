@@ -6,8 +6,9 @@ use scenar::engine::{self, Analysis, Dependency, Kind, Position, Rule};
 use scenar::model::{Level, Live, Side, Story};
 use scenar::shared::{Field, Shared, Splice};
 
-use crate::link::{self, Peer, Sync};
+use crate::link::{self, Peer, Sync, Version};
 use crate::storage;
+use scenar::diff::{self, Changes};
 
 /// Something that opens on a click, over the page, and closes on a click
 /// outside it or on Escape: nothing ever unfolds in place.
@@ -31,11 +32,13 @@ pub enum Tab {
     Cast,
     Length,
     Reviews,
+    Versions,
     File,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 6] = [Tab::Elements, Tab::Insert, Tab::Cast, Tab::Length, Tab::Reviews, Tab::File];
+    pub const ALL: [Tab; 7] =
+        [Tab::Elements, Tab::Insert, Tab::Cast, Tab::Length, Tab::Reviews, Tab::Versions, Tab::File];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -44,6 +47,7 @@ impl Tab {
             Tab::Cast => "Personnages",
             Tab::Length => "Durée",
             Tab::Reviews => "Commentaires",
+            Tab::Versions => "Versions",
             Tab::File => "Fichier",
         }
     }
@@ -99,6 +103,12 @@ pub struct State {
     /// Whether the page is a review link, `link` then its token: the story
     /// is read and commented, nothing else.
     pub reader: bool,
+    /// The versions kept, oldest first.
+    pub versions: RwSignal<Vec<Version>>,
+    /// The version the script is set against: the latest, or one chosen.
+    pub against: RwSignal<Option<(Version, Story)>>,
+    /// What changed since it.
+    pub changes: Memo<Changes>,
     pub sync: RwSignal<Sync>,
     /// The others on the link.
     pub peers: RwSignal<Vec<Peer>>,
@@ -156,6 +166,11 @@ impl State {
             }
         };
         let story = RwSignal::new(shared.read());
+        let versions = RwSignal::new(Vec::new());
+        let against = RwSignal::new(None::<(Version, Story)>);
+        let changes = Memo::new(move |_| {
+            against.with(|a| a.as_ref().map(|(_, then)| story.with(|now| diff::changes(then, now))).unwrap_or_default())
+        });
         let selected = RwSignal::new(None);
         let focus = RwSignal::new(None::<String>);
         let hovered = RwSignal::new(None::<Dependency>);
@@ -211,6 +226,9 @@ impl State {
             shared,
             link,
             reader,
+            versions,
+            against,
+            changes,
             sync: RwSignal::new(if link.is_some() { Sync::Connecting } else { Sync::Offline }),
             peers: RwSignal::new(Vec::new()),
             selected,
@@ -236,6 +254,9 @@ impl State {
             None => Effect::new(move |_| story.with(storage::save)),
             Some(id) => {
                 link::open(st, id);
+                if !reader {
+                    st.load_versions(true);
+                }
                 Effect::new(move |_| {
                     if !reader {
                         story.with(|s| storage::remember(id, &s.title));
@@ -245,6 +266,43 @@ impl State {
             }
         };
         st
+    }
+
+    /// Fetches the versions; with `latest`, sets the script against the
+    /// latest.
+    pub fn load_versions(&self, latest: bool) {
+        let (Some(id), st) = (self.link, *self) else { return };
+        leptos::task::spawn_local(async move {
+            let list = link::versions(id).await;
+            let last = list.last().cloned();
+            st.versions.set(list);
+            if latest && let Some(v) = last {
+                st.compare(v);
+            }
+        });
+    }
+
+    /// Sets the script against the version `v`.
+    pub fn compare(&self, v: Version) {
+        let (Some(id), st) = (self.link, *self) else { return };
+        leptos::task::spawn_local(async move {
+            if let Some(then) = link::version(id, v.n).await {
+                st.against.set(Some((v, then)));
+            }
+        });
+    }
+
+    /// Keeps the story as it stands as a new version, which the script is
+    /// then set against.
+    pub fn save_version(&self, name: String) {
+        let (Some(id), st) = (self.link, *self) else { return };
+        leptos::task::spawn_local(async move {
+            if link::save_version(id, &name).await {
+                st.load_versions(true);
+            } else {
+                storage::alert("La version n'a pas pu être gardée.");
+            }
+        });
     }
 
     /// Changes the story: the change goes to the document, and to the

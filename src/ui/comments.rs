@@ -19,7 +19,7 @@ fn author() -> String {
 }
 
 /// `at`, milliseconds since the epoch, as `20 nov., 14:05`.
-fn when(at: f64) -> String {
+pub(super) fn when(at: f64) -> String {
     let date = js_sys::Date::new(&at.into());
     let options = js_sys::Object::new();
     for (k, v) in [("day", "numeric"), ("month", "short"), ("hour", "2-digit"), ("minute", "2-digit")] {

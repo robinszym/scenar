@@ -42,6 +42,7 @@ pub fn Panel() -> impl IntoView {
         Tab::Cast => view! { <section class="toolset"><tools::Cast/></section> }.into_any(),
         Tab::Length => view! { <section class="toolset"><tools::Length/></section> }.into_any(),
         Tab::Reviews => view! { <section class="toolset"><super::comments::Comments/></section> }.into_any(),
+        Tab::Versions => view! { <super::versions::Versions/> }.into_any(),
         Tab::File => view! { <super::File/> }.into_any(),
     };
     view! {

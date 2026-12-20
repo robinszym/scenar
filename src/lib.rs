@@ -2,6 +2,7 @@
 //! that checks it, the shared document that lets several people edit it at
 //! once, and the example story a first visit opens on.
 
+pub mod diff;
 pub mod engine;
 pub mod example;
 pub mod fountain;

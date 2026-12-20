@@ -73,6 +73,8 @@ async fn main() {
         .route("/api/stories/{id}/live", get(live))
         .route("/api/stories/{id}/doc", get(doc).post(merge))
         .route("/api/stories/{id}/review", post(review_link).delete(review_unlink))
+        .route("/api/stories/{id}/versions", get(versions).post(save_version))
+        .route("/api/stories/{id}/versions/{n}", get(version))
         .route("/api/review/{token}", get(review_exists))
         .route("/api/review/{token}/live", get(review_live))
         .route("/api/me", get(me))
@@ -328,6 +330,55 @@ async fn live(State(app): State<App>, Path(id): Path<String>, ws: WebSocketUpgra
         return StatusCode::NOT_FOUND.into_response();
     };
     ws.max_message_size(MAX_BYTES + 1024).on_upgrade(move |socket| room::serve(room, socket, false))
+}
+
+// Versions, as commits: a named copy of the whole story, kept for good.
+// `data/<id>.versions` lists them, one JSON object a line ({n, name, at, by});
+// `data/<id>.v<n>.ydoc` holds each.
+
+/// The versions of `id`, oldest first, as a JSON array.
+async fn versions(State(app): State<App>, Path(id): Path<String>) -> Response {
+    if !valid_id(&id) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let lines = tokio::fs::read_to_string(app.data.join(format!("{id}.versions"))).await.unwrap_or_default();
+    let list: Vec<serde_json::Value> = lines.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    axum::Json(list).into_response()
+}
+
+/// Keeps the story `id` as it stands now, under the name the body gives.
+async fn save_version(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+    let Some(room) = (if valid_id(&id) { app.rooms.open(&id).await } else { None }) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let name: String = String::from_utf8_lossy(&body).chars().filter(|c| !c.is_control()).take(200).collect();
+    let by = app.login.as_ref().and_then(|l| l.user(&headers)).unwrap_or_default();
+    // The room's lock keeps two saves from taking the same number.
+    let room = room.lock().await;
+    let list = app.data.join(format!("{id}.versions"));
+    let n = tokio::fs::read_to_string(&list).await.map_or(0, |l| l.lines().count()) + 1;
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let line = serde_json::json!({ "n": n, "name": name.trim(), "at": at, "by": by }).to_string() + "\n";
+    let kept = async {
+        tokio::fs::write(app.data.join(format!("{id}.v{n}.ydoc")), room.encode()).await?;
+        use tokio::io::AsyncWriteExt;
+        tokio::fs::OpenOptions::new().create(true).append(true).open(&list).await?.write_all(line.as_bytes()).await
+    };
+    match kept.await {
+        Ok(()) => (StatusCode::CREATED, n.to_string()).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// The version `n` of `id`, as an update that recreates it.
+async fn version(State(app): State<App>, Path((id, n)): Path<(String, u32)>) -> Response {
+    if !valid_id(&id) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match tokio::fs::read(app.data.join(format!("{id}.v{n}.ydoc"))).await {
+        Ok(bytes) => bytes.into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 // Review links, as on review.cheapmo.ch: /r/<token> opens the story to read

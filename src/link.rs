@@ -92,7 +92,8 @@ pub fn review_in(path: &str) -> Option<String> {
 pub async fn make_review(id: &str) -> Option<String> {
     let init = web_sys::RequestInit::new();
     init.set_method("POST");
-    let response = fetch(&web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/review"), &init).ok()?).await?;
+    let response =
+        fetch(&web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/review"), &init).ok()?).await?;
     matches!(response.status(), 200 | 201).then_some(())?;
     let token = text(&response).await;
     Some(format!("{}/r/{token}", storage::origin()))
@@ -102,7 +103,9 @@ pub async fn make_review(id: &str) -> Option<String> {
 pub async fn drop_review(id: &str) -> bool {
     let init = web_sys::RequestInit::new();
     init.set_method("DELETE");
-    let Ok(request) = web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/review"), &init) else { return false };
+    let Ok(request) = web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/review"), &init) else {
+        return false;
+    };
     fetch(&request).await.is_some_and(|r| r.status() == 204)
 }
 
@@ -137,6 +140,46 @@ pub async fn create(update: Vec<u8>) -> Result<String, String> {
     }
 }
 
+/// A version of the story, kept on the server.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct Version {
+    pub n: u32,
+    #[serde(default)]
+    pub name: String,
+    /// Milliseconds since 1970.
+    pub at: f64,
+    #[serde(default)]
+    pub by: String,
+}
+
+/// The versions of the story `id`, oldest first.
+pub async fn versions(id: &str) -> Vec<Version> {
+    let Ok(request) = web_sys::Request::new_with_str(&format!("/api/stories/{id}/versions")) else { return vec![] };
+    let Some(response) = fetch(&request).await.filter(|r| r.status() == 200) else { return vec![] };
+    serde_json::from_str(&text(&response).await).unwrap_or_default()
+}
+
+/// Keeps the story `id` as it stands, under `name`.
+pub async fn save_version(id: &str, name: &str) -> bool {
+    let init = web_sys::RequestInit::new();
+    init.set_method("POST");
+    init.set_body(&name.into());
+    let Ok(request) = web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/versions"), &init) else {
+        return false;
+    };
+    fetch(&request).await.is_some_and(|r| r.status() == 201)
+}
+
+/// The story `id` as its version `n` kept it.
+pub async fn version(id: &str, n: u32) -> Option<scenar::model::Story> {
+    let response = fetch(&web_sys::Request::new_with_str(&format!("/api/stories/{id}/versions/{n}")).ok()?).await?;
+    (response.status() == 200).then_some(())?;
+    let buffer = wasm_bindgen_futures::JsFuture::from(response.array_buffer().ok()?).await.ok()?;
+    let shared = scenar::shared::Shared::default();
+    shared.apply(&js_sys::Uint8Array::new(&buffer).to_vec()).ok()?;
+    Some(shared.read())
+}
+
 /// What `create` answers when the server wants a sign-in first.
 pub const SIGN_IN: &str = "connecte-toi pour créer un scénario";
 
@@ -156,12 +199,16 @@ pub async fn me() -> Option<Option<String>> {
 
 /// The stories of who signed in, as (id, title), the latest first.
 pub async fn mine() -> Vec<(String, String)> {
-    let Some(response) = fetch(&web_sys::Request::new_with_str("/api/mine").expect("a request")).await else { return vec![] };
+    let Some(response) = fetch(&web_sys::Request::new_with_str("/api/mine").expect("a request")).await else {
+        return vec![];
+    };
     if response.status() != 200 {
         return vec![];
     }
     let list: Vec<serde_json::Value> = serde_json::from_str(&text(&response).await).unwrap_or_default();
-    list.iter().filter_map(|v| Some((v["id"].as_str()?.to_string(), v["title"].as_str().unwrap_or("").to_string()))).collect()
+    list.iter()
+        .filter_map(|v| Some((v["id"].as_str()?.to_string(), v["title"].as_str().unwrap_or("").to_string())))
+        .collect()
 }
 
 async fn text(response: &web_sys::Response) -> String {

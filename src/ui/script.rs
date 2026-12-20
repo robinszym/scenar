@@ -145,6 +145,7 @@ fn Beat(id: u64) -> impl IntoView {
     let editing = RwSignal::new(false);
     let page = move || !editing.get() && fountain::elements(&text.get()).iter().any(|(class, _)| !class.is_empty());
     let notes = Memo::new(move |_| st.notes(id));
+    let changed = RwSignal::new(false);
     // What the mirrors mark: the lit occurrences and the passages commented.
     let marks = move || {
         let mut marks: Vec<(std::ops::Range<usize>, &'static str)> =
@@ -208,6 +209,8 @@ fn Beat(id: u64) -> impl IntoView {
                 <div class="mirror" aria-hidden="true">{move || marked(&text.get(), &marks())}</div>
                 {field::area(st, id)}
                 <div class="mirror carets" aria-hidden="true">{move || carets(&text.get(), &cursors.get())}</div>
+                {super::versions::bar(st, id, changed)}
+                {super::versions::what_changed(st, id, changed)}
             </div>
             <div class="notes">
                 {move || notes.get().into_iter().map(note).collect_view()}

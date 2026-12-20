@@ -260,15 +260,15 @@ pub fn Cast() -> impl IntoView {
                     let names = s.find(n.id).map(|b| fountain::characters(&b.text)).unwrap_or_default();
                     let scene = n.parent.unwrap_or_default();
                     for name in names {
-                    match out.iter_mut().find(|c| c.0 == name) {
-                        Some(c) => {
-                            c.1 += 1;
-                            if !c.2.contains(&scene) {
-                                c.2.push(scene);
+                        match out.iter_mut().find(|c| c.0 == name) {
+                            Some(c) => {
+                                c.1 += 1;
+                                if !c.2.contains(&scene) {
+                                    c.2.push(scene);
+                                }
                             }
+                            None => out.push((name, 1, vec![scene])),
                         }
-                        None => out.push((name, 1, vec![scene])),
-                    }
                     }
                 }
                 out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
