@@ -1,29 +1,33 @@
 ---
 name: scenar
-description: Lance Scenar, l'éditeur de scénario collaboratif qui vérifie les setups et payoffs comme un compilateur, et écrit le scénario avec l'utilisateur, en direct dans le même document. À utiliser dès qu'on parle de Scenar, qu'on veut écrire, relire ou réécrire un scénario, une scène ou un beat à plusieurs, ouvrir ou importer un .fountain, vérifier que chaque élément déclaré (@nom) est payé (!nom), ou travailler sur un lien partagé Scenar.
+description: Ouvre Scenar (scenar.cheapmo.ch), l'éditeur de scénario collaboratif qui vérifie les setups et payoffs comme un compilateur, et écrit le scénario avec l'utilisateur, en direct dans le même document. À utiliser dès qu'on parle de Scenar, qu'on veut écrire, relire ou réécrire un scénario, une scène ou un beat à plusieurs, ouvrir ou importer un .fountain, vérifier que chaque élément déclaré (@nom) est payé (!nom), ou travailler sur un lien partagé Scenar.
 ---
 
 # Scenar
 
 Scenar est un éditeur de scénario. Un scénario y est un arbre : des **actes**, qui contiennent des **scènes**, qui contiennent des **beats** (un paragraphe d'action ou de dialogue). Scenar suit les **éléments** du récit (un objet, un personnage, une info) d'un beat à l'autre et signale ceux qui sont mal préparés ou jamais payés.
 
-## D'abord : lancer Scenar et l'ouvrir
+## D'abord : ouvrir le scénario partagé
 
-Si tu as un terminal (Claude Code, Codex…), commence toujours par là, avant d'écrire quoi que ce soit. `<skill>` est le dossier de ce fichier.
+Scenar tourne en ligne sur **https://scenar.cheapmo.ch** : tous ceux qui ont le lien d'un scénario y écrivent ensemble, toi compris. Commence par là, avant d'écrire quoi que ce soit, dès que tu peux lancer des commandes (Claude Code, Codex, claude.ai avec l'exécution de code…). `<skill>` est le dossier de ce fichier, et `scenar` désigne `sh <skill>/scripts/scenar`.
 
-1. Lance `sh <skill>/scripts/start.sh`. Le script démarre Scenar s'il ne tourne pas déjà (le site et le serveur des scénarios partagés, dans un seul processus), puis affiche son adresse, par défaut `http://localhost:8093`. Les scénarios sont gardés dans `~/.scenar/stories`.
-2. Choisis le scénario sur lequel vous allez écrire ensemble :
-   - L'utilisateur donne un lien partagé (`http://…/` suivi de 16 lettres et chiffres) : prends celui-là.
-   - Il donne un fichier `.fountain` ou `.json` : `sh <skill>/scripts/scenar new <adresse> <fichier>`.
-   - Sinon : `sh <skill>/scripts/scenar new <adresse>`, qui crée un scénario vide.
+1. Choisis le scénario sur lequel vous allez écrire ensemble :
+   - L'utilisateur donne un lien partagé (`https://…/` suivi de 16 lettres et chiffres) : prends celui-là.
+   - Il donne un fichier `.fountain` ou `.json` : `scenar new https://scenar.cheapmo.ch <fichier>`.
+   - Sinon : `scenar new https://scenar.cheapmo.ch`, qui crée un scénario vide.
    `new` affiche le lien du nouveau scénario.
-3. Ouvre ce lien pour l'utilisateur :
+2. Ouvre ce lien pour l'utilisateur :
    - Dans l'app Claude (desktop), ouvre-le dans le navigateur intégré.
-   - Sinon, lance `open <lien>` sur macOS, ou `xdg-open <lien>` sur Linux.
-   Donne-lui aussi le lien en clair.
-4. Écris dans ce scénario avec `scenar pull` / `push` (voir plus bas), pendant que l'utilisateur écrit dans la page. Chacun voit les modifications de l'autre en direct.
+   - Sur un ordinateur, sinon : `open <lien>` (macOS) ou `xdg-open <lien>` (Linux).
+   - Dans un bac à sable (claude.ai) : tu ne peux pas ouvrir de page ; donne le lien, il l'ouvre.
+   Donne-lui toujours aussi le lien en clair.
+3. Écris dans ce scénario avec `scenar pull` / `push` (voir plus bas), pendant que l'utilisateur écrit dans la page. Chacun voit les modifications de l'autre en direct.
 
-Sans terminal (claude.ai, ChatGPT…), tu ne peux rien lancer. Écris alors le scénario en `.fountain` (voir plus bas), et l'utilisateur l'importe dans Scenar.
+Si une commande `scenar` échoue faute de réseau (domaine bloqué, « could not resolve host », 403 du proxy) : dis à l'utilisateur d'autoriser `scenar.cheapmo.ch` dans **Paramètres → Capacités** (sur un plan Team ou Enterprise, c'est l'admin qui le fait), et en attendant écris un `.fountain` qu'il importe avec **Fichier → Importer** sur https://scenar.cheapmo.ch. Si `scenar` dit qu'il n'a pas de binaire pour cette machine, même chose : `.fountain`.
+
+Sans aucun moyen de lancer de commande (ChatGPT, un chat sans outils), écris directement le `.fountain`.
+
+**Hors ligne, ou si l'utilisateur veut garder le scénario sur sa machine** (Claude Code sur macOS) : `sh <skill>/scripts/start.sh` lance Scenar en local et affiche son adresse (`http://localhost:8093`) ; utilise-la à la place de https://scenar.cheapmo.ch. Les scénarios y sont gardés dans `~/.scenar/stories`, et seul cet ordinateur y a accès.
 
 ## La syntaxe des éléments
 
@@ -84,7 +88,7 @@ Rends le scénario dans un fichier `.fountain` (ou un bloc de code si tu ne peux
 
 ## Écrire avec l'utilisateur dans le scénario partagé
 
-`scenar` désigne ici `sh <skill>/scripts/scenar`. La commande est livrée avec le skill, il n'y a rien à installer. Elle ne marche qu'avec un serveur Scenar qui offre la route `/api/stories/{id}/doc`, comme celui que lance `start.sh`. Si `scenar pull` répond que le serveur a refusé (404) sur un lien d'un autre serveur, c'est qu'il n'a pas cette route ; si `start.sh` dit qu'il n'a pas de binaire pour cette machine, tu ne peux rien lancer. Dans les deux cas, ne cherche pas à installer autre chose : écris un `.fountain` et dis à l'utilisateur de l'importer.
+`scenar` désigne ici `sh <skill>/scripts/scenar`. La commande est livrée avec le skill (macOS Apple Silicon et Linux x86_64), il n'y a rien à installer. Elle marche avec scenar.cheapmo.ch et avec le Scenar local de `start.sh`. Si `scenar pull` répond que le serveur a refusé (404) sur un lien d'un autre serveur, c'est qu'il n'a pas la route `/api/stories/{id}/doc` : écris un `.fountain` et dis à l'utilisateur de l'importer. N'essaie jamais d'installer autre chose.
 
 ```bash
 scenar pull <lien> histoire.json    # récupère le scénario dans un fichier

@@ -1,3 +1,6 @@
 #!/bin/sh
 # The scenar command bundled with the skill, for this machine.
-exec "$(cd "$(dirname "$0")/.." && pwd)/bin/$(uname -s)-$(uname -m)/scenar" "$@"
+bin="$(cd "$(dirname "$0")/.." && pwd)/bin/$(uname -s)-$(uname -m)/scenar"
+[ -x "$bin" ] || chmod +x "$bin" 2>/dev/null   # a zip may lose the executable bit
+[ -f "$bin" ] || { echo "scenar : pas de binaire pour $(uname -s)-$(uname -m)" >&2; exit 1; }
+exec "$bin" "$@"
