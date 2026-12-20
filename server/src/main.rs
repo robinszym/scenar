@@ -9,6 +9,11 @@
 //! way a tool without a WebSocket, such as the `scenar` command, edits it. Limits: 2 MiB a story, 20 new stories an hour from one
 //! address; nothing expires.
 //!
+//! With `OIDC_CLIENT_SECRET` set, people sign in through login.cheapmo.ch
+//! (see [`login`]): creating a story then needs it, the story is theirs,
+//! and `GET /api/mine` lists their stories; `GET /api/me` says who signed
+//! in. A story's link still opens it to whoever has it.
+//!
 //! It serves the listening socket systemd passes it (socket activation),
 //! else `SCENAR_HOST:SCENAR_PORT`. Environment: `SCENAR_DATA`, the directory of
 //! the stories, `SCENAR_HOST`, 127.0.0.1 by default (0.0.0.0 in a container),
@@ -16,6 +21,7 @@
 //! directory of the built site (`trunk build`): when given, the server serves
 //! it too, so that one process runs all of Scenar.
 
+mod login;
 mod room;
 
 use std::collections::{HashMap, VecDeque};
@@ -50,6 +56,7 @@ struct App {
     rooms: Rooms,
     data: Arc<PathBuf>,
     created: Arc<Mutex<HashMap<IpAddr, VecDeque<Instant>>>>,
+    login: Option<Arc<login::Login>>,
 }
 
 #[tokio::main]
@@ -57,13 +64,19 @@ async fn main() {
     let data = PathBuf::from(std::env::var("SCENAR_DATA").unwrap_or_else(|_| "data".into()));
     std::fs::create_dir_all(&data).expect("the data directory can be made");
     let port: u16 = std::env::var("SCENAR_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(4010);
-    let app = App { rooms: Rooms::new(data.clone()), data: Arc::new(data), created: Default::default() };
+    let login = login::Login::from_env().map(Arc::new);
+    let app = App { rooms: Rooms::new(data.clone()), data: Arc::new(data), created: Default::default(), login };
     tokio::spawn(app.rooms.clone().keep());
     let router = Router::new()
         .route("/api/stories", post(create))
         .route("/api/stories/{id}", get(exists))
         .route("/api/stories/{id}/live", get(live))
         .route("/api/stories/{id}/doc", get(doc).post(merge))
+        .route("/api/me", get(me))
+        .route("/api/mine", get(mine))
+        .route("/login/start", get(login_start))
+        .route("/login/callback", get(login_callback))
+        .route("/logout", get(logout))
         .fallback(site)
         .layer(DefaultBodyLimit::max(MAX_BYTES))
         .with_state(app.clone());
@@ -144,6 +157,10 @@ fn client(headers: &HeaderMap) -> IpAddr {
 }
 
 async fn create(State(app): State<App>, headers: HeaderMap, body: Bytes) -> Response {
+    let owner = app.login.as_ref().map(|l| l.user(&headers));
+    if owner == Some(None) {
+        return (StatusCode::UNAUTHORIZED, "sign in to create a story").into_response();
+    }
     if body.len() > MAX_BYTES {
         return (StatusCode::PAYLOAD_TOO_LARGE, "story too large").into_response();
     }
@@ -167,7 +184,14 @@ async fn create(State(app): State<App>, headers: HeaderMap, body: Bytes) -> Resp
         }
     };
     match room::create(&app.data, &id, &body).await {
-        Ok(()) => (StatusCode::CREATED, id).into_response(),
+        Ok(()) => {
+            if let Some(Some(name)) = owner
+                && let Err(e) = tokio::fs::write(app.data.join(format!("{id}.owner")), name).await
+            {
+                eprintln!("cannot record who owns {id}: {e}");
+            }
+            (StatusCode::CREATED, id).into_response()
+        }
         Err(e) => (StatusCode::BAD_REQUEST, e).into_response(),
     }
 }
@@ -210,6 +234,72 @@ async fn site_file(dir: &std::path::Path, path: &str) -> Response {
         _ => "application/octet-stream",
     };
     ([(axum::http::header::CONTENT_TYPE, kind)], bytes).into_response()
+}
+
+/// Who signed in, as `{"name": …}`; 401 if nobody, 404 without accounts.
+async fn me(State(app): State<App>, headers: HeaderMap) -> Response {
+    let Some(login) = &app.login else { return StatusCode::NOT_FOUND.into_response() };
+    match login.user(&headers) {
+        Some(name) => axum::Json(serde_json::json!({ "name": name })).into_response(),
+        None => StatusCode::UNAUTHORIZED.into_response(),
+    }
+}
+
+/// The stories of who signed in, as `[{"id", "title"}]`, the latest first.
+async fn mine(State(app): State<App>, headers: HeaderMap) -> Response {
+    let Some(login) = &app.login else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(name) = login.user(&headers) else { return StatusCode::UNAUTHORIZED.into_response() };
+    let mut found = Vec::new();
+    let Ok(mut dir) = tokio::fs::read_dir(&*app.data).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    while let Ok(Some(entry)) = dir.next_entry().await {
+        let path = entry.path();
+        let Some(id) = path.file_name().and_then(|f| f.to_str()).and_then(|f| f.strip_suffix(".owner")) else {
+            continue;
+        };
+        if !valid_id(id) || tokio::fs::read_to_string(&path).await.ok().as_deref() != Some(name.as_str()) {
+            continue;
+        }
+        let title = match app.rooms.open(id).await {
+            Some(room) => room.lock().await.title(),
+            None => continue,
+        };
+        let when = entry.metadata().await.and_then(|m| m.modified()).ok();
+        found.push((when, id.to_string(), title));
+    }
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
+    let list: Vec<_> =
+        found.into_iter().map(|(_, id, title)| serde_json::json!({ "id": id, "title": title })).collect();
+    axum::Json(list).into_response()
+}
+
+async fn login_start(
+    State(app): State<App>,
+    axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
+) -> Response {
+    match &app.login {
+        Some(login) => login.start(q.get("rd").map(String::as_str)),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn login_callback(
+    State(app): State<App>,
+    headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
+) -> Response {
+    match &app.login {
+        Some(login) => login.callback(&headers, &q).await,
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn logout(State(app): State<App>, headers: HeaderMap) -> Response {
+    match &app.login {
+        Some(login) => login.logout(&headers),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn doc(State(app): State<App>, Path(id): Path<String>) -> Response {

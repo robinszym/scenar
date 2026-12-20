@@ -282,6 +282,8 @@ impl State {
                     storage::save(&Story::blank());
                     storage::go(&format!("/{id}"));
                 }
+                // The draft stays in this browser, so it is still here after.
+                Err(e) if e == link::SIGN_IN => storage::go(&link::sign_in_url()),
                 Err(e) => storage::alert(&format!("Le lien n'a pas pu être créé : {e}.")),
             }
         });

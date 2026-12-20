@@ -153,6 +153,13 @@ pub enum Refused {
 pub const NOBODY: u64 = u64::MAX;
 
 impl Room {
+    /// The story's title.
+    pub fn title(&self) -> String {
+        use yrs::GetString;
+        let title = self.doc.get_or_insert_text("title");
+        title.get_string(&self.doc.transact())
+    }
+
     /// The whole story, as an update that recreates it.
     pub fn encode(&self) -> Vec<u8> {
         self.doc.transact().encode_state_as_update_v1(&StateVector::default())

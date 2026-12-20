@@ -80,6 +80,42 @@ pub fn kept(st: State) -> impl IntoView {
     .into_any()
 }
 
+/// Who signed in, and their stories; nothing if the server has no accounts.
+pub fn account(st: State) -> impl IntoView {
+    let me = LocalResource::new(link::me);
+    let mine = LocalResource::new(link::mine);
+    move || match me.get().flatten() {
+        None => None,
+        Some(None) => Some(
+            view! {
+                <div class="kept">
+                    <a class="btn" href=link::sign_in_url()>"Se connecter"</a>
+                    <span class="hint">"avec ton compte login.cheapmo.ch, pour retrouver tes scénarios"</span>
+                </div>
+            }
+            .into_any(),
+        ),
+        Some(Some(name)) => {
+            let rows = mine.get().unwrap_or_default().into_iter().map(|(id, title)| {
+                let here = st.link == Some(id.as_str());
+                let title = if title.trim().is_empty() { "Sans titre".to_string() } else { title };
+                view! { <a class="row link" class:sel=here href=format!("/{id}")><span class="label">{title}</span></a> }
+            });
+            Some(
+                view! {
+                    <div class="kept">
+                        <span class="hint">{name}</span>
+                        <a class="btn" href="/logout">"Se déconnecter"</a>
+                    </div>
+                    <div class="row heading">"Mes scénarios"</div>
+                    <div class="tree">{rows.collect_view()}</div>
+                }
+                .into_any(),
+            )
+        }
+    }
+}
+
 /// The links this browser opened.
 pub fn links(st: State) -> impl IntoView {
     let links = storage::links();

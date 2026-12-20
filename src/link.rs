@@ -100,10 +100,49 @@ pub async fn create(update: Vec<u8>) -> Result<String, String> {
         .unwrap_or_default();
     match response.status() {
         201 => Ok(text),
+        401 => Err(SIGN_IN.into()),
         413 => Err("le scénario dépasse 2 Mo".into()),
         429 => Err("trop de liens créés depuis cette adresse cette heure-ci ; réessaie plus tard".into()),
         s => Err(format!("le serveur a refusé ({s})")),
     }
+}
+
+/// What `create` answers when the server wants a sign-in first.
+pub const SIGN_IN: &str = "connecte-toi pour créer un scénario";
+
+/// Who signed in: `None` if the server has no accounts, `Some(None)` if
+/// nobody signed in here.
+pub async fn me() -> Option<Option<String>> {
+    let response = fetch(&web_sys::Request::new_with_str("/api/me").ok()?).await?;
+    match response.status() {
+        200 => {
+            let v: serde_json::Value = serde_json::from_str(&text(&response).await).ok()?;
+            Some(v["name"].as_str().map(String::from))
+        }
+        401 => Some(None),
+        _ => None,
+    }
+}
+
+/// The stories of who signed in, as (id, title), the latest first.
+pub async fn mine() -> Vec<(String, String)> {
+    let Some(response) = fetch(&web_sys::Request::new_with_str("/api/mine").expect("a request")).await else { return vec![] };
+    if response.status() != 200 {
+        return vec![];
+    }
+    let list: Vec<serde_json::Value> = serde_json::from_str(&text(&response).await).unwrap_or_default();
+    list.iter().filter_map(|v| Some((v["id"].as_str()?.to_string(), v["title"].as_str().unwrap_or("").to_string()))).collect()
+}
+
+async fn text(response: &web_sys::Response) -> String {
+    let Ok(promise) = response.text() else { return String::new() };
+    wasm_bindgen_futures::JsFuture::from(promise).await.ok().and_then(|t| t.as_string()).unwrap_or_default()
+}
+
+/// Where to sign in, coming back here after.
+pub fn sign_in_url() -> String {
+    let here = web_sys::window().and_then(|w| w.location().pathname().ok()).unwrap_or_else(|| "/".into());
+    format!("/login/start?rd={}", js_sys::encode_uri_component(&here))
 }
 
 async fn fetch(request: &web_sys::Request) -> Option<web_sys::Response> {

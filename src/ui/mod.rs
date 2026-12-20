@@ -136,6 +136,7 @@ fn File() -> impl IntoView {
             <h3 class="heading">"Scénario"</h3>
             {field::line(st, Field::StoryTitle, "title story-title", "Titre du scénario")}
             {timeline::kept(st)}
+            {timeline::account(st)}
             {timeline::links(st)}
         </section>
         <section>
