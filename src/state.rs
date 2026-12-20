@@ -103,6 +103,12 @@ pub struct State {
     /// Whether the page is a review link, `link` then its token: the story
     /// is read and commented, nothing else.
     pub reader: bool,
+    /// Who signed in: `None` while asking or on a server without accounts,
+    /// `Some(None)` when nobody did.
+    pub me: LocalResource<Option<Option<String>>>,
+    /// Whether the page shows the example, to someone signed out: their
+    /// draft stays kept, untouched, for when they sign in.
+    pub example: RwSignal<bool>,
     /// The versions kept, oldest first.
     pub versions: RwSignal<Vec<Version>>,
     /// The version the script is set against: the latest, or one chosen.
@@ -226,6 +232,8 @@ impl State {
             shared,
             link,
             reader,
+            me: LocalResource::new(link::me),
+            example: RwSignal::new(false),
             versions,
             against,
             changes,
@@ -251,7 +259,19 @@ impl State {
             lit,
         };
         match link {
-            None => Effect::new(move |_| story.with(storage::save)),
+            None => {
+                Effect::new(move |_| {
+                    if st.me.get().flatten() == Some(None) && !st.example.get_untracked() {
+                        st.example.set(true);
+                        st.edit(|s| *s = scenar::example::kerlaz());
+                    }
+                });
+                Effect::new(move |_| {
+                    if !st.example.get() {
+                        story.with(storage::save)
+                    }
+                })
+            }
             Some(id) => {
                 link::open(st, id);
                 if !reader {

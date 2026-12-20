@@ -101,6 +101,8 @@ input:focus, textarea:focus { outline: none; }
 
 /* The timeline */
 .logo { color: var(--acc); font-size: 1.35em; }
+.side .signin { align-self: flex-start; margin-top: 8px; }
+.topbar .signin { margin-left: auto; margin-right: 8px; }
 .story-title { width: 100%; color: var(--mute); margin: 2px 0 18px; }
 .story-title:focus { color: var(--ink); }
 .tree { display: flex; flex-direction: column; }
@@ -155,10 +157,11 @@ a.row { color: inherit; text-decoration: none; }
    script has: one page fills it up to a comfortable size; once two pages
    fit, it is set in pages side by side, as many as fit. */
 .script { container: script / inline-size; min-height: 0; min-width: 0; }
-.pages { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 1.2em 1em 4em 0.4em; font-size: clamp(15px, calc(100cqi / 62), 24px); }
+/* Like a word processor: the page keeps its width and its type whatever the window; a narrow window scrolls. */
+.pages { height: 100%; overflow: auto; padding: 1.2em 1em 4em 0.4em; font-size: 17px; }
 /* The text column sits in the middle of the script, as on a screenplay
    page, while the margin on its right keeps room for the notes. */
-.act { border-left: 2px solid transparent; padding-left: max(0px, min(50cqi - 5em - 32ch, 100cqi - 17em - 64ch)); }
+.act { border-left: 2px solid transparent; width: fit-content; margin: 0 auto; }
 .scene { border-left: 2px solid transparent; margin-left: 4px; }
 .act.sel, .scene.sel { border-left-color: var(--mute); }
 .act-head { display: flex; align-items: center; gap: 0.5em; margin: 2em 0 0.7em calc(3em + 6px); color: var(--acc); font-size: 0.8em; letter-spacing: 0.12em; text-transform: uppercase; break-after: avoid; }
@@ -168,7 +171,7 @@ a.row { color: inherit; text-decoration: none; }
 .slug { display: flex; align-items: center; gap: 1em; margin: 1.2em 0 0.9em; font-weight: 700; break-after: avoid; }
 .slug .grip { flex: none; width: 3.75em; font-size: 0.8em; text-align: right; color: var(--mute); font-weight: 400; }
 .slug .title { flex: 1; min-width: 0; font-weight: 700; text-transform: uppercase; }
-.beat { display: grid; grid-template-columns: 3em minmax(0, 64ch) minmax(10em, 1fr); gap: 0 1em; padding: 0.2em 0; margin-bottom: 0.8em; border-radius: 3px; break-inside: avoid; }
+.beat { display: grid; grid-template-columns: 3em 64ch 16em; gap: 0 1em; padding: 0.2em 0; margin-bottom: 0.8em; border-radius: 3px; break-inside: avoid; }
 .margin { display: flex; justify-content: flex-end; align-items: flex-start; gap: 2px; font-size: 0.8em; padding-top: 0.25em; }
 .margin .n { color: var(--mute); line-height: 1.8em; min-width: 1.4em; text-align: right; }
 .grow { display: grid; border-left: 2px solid transparent; padding-left: 0.5em; margin-left: calc(-0.5em - 2px); }
@@ -209,10 +212,6 @@ a.row { color: inherit; text-decoration: none; }
 .note.warns .relation { font-style: italic; }
 .note:hover, .note.focused { background: var(--acc-soft); }
 .script .btn.add { display: inline-block; margin: 0 0 0 4em; font-size: 0.8em; }
-@container script (min-width: 1900px) {
-  .act { padding-left: 0; }
-  .pages { overflow-x: auto; overflow-y: hidden; font-size: clamp(15px, calc(100cqi / 128), 21px); column-width: 60em; column-gap: 2.5em; column-rule: 1px solid var(--line); column-fill: auto; padding: 1.2em 1.5em; }
-}
 
 /* The footer */
 .footer { padding: 8px var(--pad); border-top: 1px solid var(--line); color: var(--mute); white-space: nowrap; overflow: hidden; overflow: clip; text-overflow: ellipsis; }
@@ -238,6 +237,9 @@ a.row { color: inherit; text-decoration: none; }
 .popup .item { display: block; width: 100%; padding: 5px 14px; }
 .popup .item:hover { background: var(--acc-soft); color: var(--acc); }
 .popup.wide { width: 480px; padding: 14px 18px; }
+/* The frieze on a phone: the acts and scenes, big enough to jump with a thumb. */
+.popup.chapters .row { font-size: 1.15em; padding-top: 8px; padding-bottom: 8px; }
+.popup.chapters .row.heading { margin-top: 10px; font-size: 1em; color: var(--acc); cursor: pointer; }
 .popup.bin { padding: 8px 14px; }
 .bin-item { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
 .bin-item .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: line-through; color: var(--mute); }
@@ -250,6 +252,7 @@ a.row { color: inherit; text-decoration: none; }
   .side { display: none; }
   .arcs { display: none; }
   .pages { font-size: 16px; padding: 1em 0.9em 3em 0; }
+  .act { width: auto; }
   .beat { grid-template-columns: 2.6em minmax(0, 1fr); }
   .screen > .character { padding-left: 12ch; }
   .screen > .parenthetical { padding-left: 8ch; }

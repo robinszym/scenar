@@ -42,7 +42,13 @@ pub fn kept(st: State) -> impl IntoView {
                 <button class="btn" title="Créer un lien qui partage ce scénario et le sauve" on:click=move |_| st.publish()>
                     "Sauver"
                 </button>
-                <span class="hint">"Brouillon : il ne vit que dans ce navigateur."</span>
+                <span class="hint">
+                    {move || if st.example.get() {
+                        "Exemple : connecte-toi pour écrire tes scénarios. Ce que tu changes ici n'est pas gardé."
+                    } else {
+                        "Brouillon : il ne vit que dans ce navigateur."
+                    }}
+                </span>
             </div>
         }
         .into_any();
@@ -129,9 +135,18 @@ fn review_link(st: State) -> AnyView {
     .into_any()
 }
 
+/// Who signed in, or the way to, always in view; nothing if the server
+/// has no accounts.
+pub fn who(st: State) -> impl IntoView {
+    move || match st.me.get().flatten()? {
+        None => Some(view! { <a class="btn signin" href=link::sign_in_url()>"Se connecter"</a> }.into_any()),
+        Some(name) => Some(view! { <span class="signin hint" title="Connecté avec login.cheapmo.ch">{name}</span> }.into_any()),
+    }
+}
+
 /// Who signed in, and their stories; nothing if the server has no accounts.
 pub fn account(st: State) -> impl IntoView {
-    let me = LocalResource::new(link::me);
+    let me = st.me;
     let mine = LocalResource::new(link::mine);
     move || match me.get().flatten() {
         None => None,
@@ -204,10 +219,8 @@ fn row(st: State, n: Live) -> impl IntoView {
     let label = move || st.story.with(|s| s.label(id));
     let number = if act { format!("{} · ", n.label) } else { String::new() };
     let open = move |_| {
-        if !act {
-            st.close_popup();
-            st.reveal(id);
-        }
+        st.close_popup();
+        st.reveal(id);
     };
     view! {
         <div

@@ -78,19 +78,23 @@ pub fn App() -> impl IntoView {
     view! {
         <div class="app" class:reading=st.reader class:fold-side=side_folded class:fold-panel=panel_folded>
             <header class="topbar">
-                <button class="btn" on:click=move |ev| st.toggle_popup(Popup::Timeline, &ev)>"☰"</button>
-                <span class="logo">"Scenar"</span>
                 <button class="btn" title="Le panneau" on:click=move |ev| st.toggle_popup(Popup::Panel, &ev)>
                     {move || match warnings() {
                         0 => "Panneau".to_string(),
                         n => format!("Panneau · {n}"),
                     }}
                 </button>
+                <span class="logo">"Scenar"</span>
+                {timeline::who(st)}
+                <button class="btn" title="Les actes et les scènes" on:click=move |ev| st.toggle_popup(Popup::Timeline, &ev)>
+                    "Frise"
+                </button>
             </header>
             <nav class="side">
                 <button class="fold" title=move || if side_folded.get() { "Déplier" } else { "Replier" }
                     on:click=fold("side", side_folded)>{move || if side_folded.get() { "›" } else { "‹" }}</button>
                 <div class="logo">"Scenar"</div>
+                {timeline::who(st)}
                 <div class="side-tabs">
                     // Insérer is no tab here: its tools stay in view below.
                     {Tab::ALL
