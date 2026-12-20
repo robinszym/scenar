@@ -81,6 +81,36 @@ fn with<R>(f: impl FnOnce(&mut Session) -> R) -> Option<R> {
 
 /// The id a path names, if it names one: `/` followed by 16 letters and
 /// digits.
+/// The token of a review link, `/r/<token>`: whoever has it reads the
+/// story and comments, nothing else.
+pub fn review_in(path: &str) -> Option<String> {
+    let t = path.strip_prefix("/r/")?.trim_end_matches('/');
+    (t.len() == 24 && t.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| t.to_string())
+}
+
+/// Makes the review link of the story `id`, or answers the one it has.
+pub async fn make_review(id: &str) -> Option<String> {
+    let init = web_sys::RequestInit::new();
+    init.set_method("POST");
+    let response = fetch(&web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/review"), &init).ok()?).await?;
+    matches!(response.status(), 200 | 201).then_some(())?;
+    let token = text(&response).await;
+    Some(format!("{}/r/{token}", storage::origin()))
+}
+
+/// Withdraws the review link of the story `id`.
+pub async fn drop_review(id: &str) -> bool {
+    let init = web_sys::RequestInit::new();
+    init.set_method("DELETE");
+    let Ok(request) = web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/review"), &init) else { return false };
+    fetch(&request).await.is_some_and(|r| r.status() == 204)
+}
+
+/// Where the server keeps the story the page is on.
+fn api(st: State, id: &str) -> String {
+    if st.reader { format!("/api/review/{id}") } else { format!("/api/stories/{id}") }
+}
+
 pub fn id_in(path: &str) -> Option<String> {
     let id = path.strip_prefix('/')?.trim_end_matches('/');
     (id.len() == 16 && id.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| id.to_string())
@@ -159,7 +189,7 @@ pub fn open(st: State, id: &'static str) {
         *s.borrow_mut() = Some(Session { id, socket: None, me, clock: 0, presence, others: HashMap::new(), backoff: 1 })
     });
     leptos::task::spawn_local(async move {
-        let request = web_sys::Request::new_with_str(&format!("/api/stories/{id}")).expect("a request");
+        let request = web_sys::Request::new_with_str(&api(st, id)).expect("a request");
         match fetch(&request).await.map(|r| r.status()) {
             Some(404) => st.sync.set(Sync::Missing),
             _ => connect(st),
@@ -179,7 +209,7 @@ pub fn open(st: State, id: &'static str) {
 
 fn connect(st: State) {
     let Some(id) = with(|s| s.id) else { return };
-    let url = format!("{}/api/stories/{id}/live", storage::origin().replacen("http", "ws", 1));
+    let url = format!("{}{}/live", storage::origin().replacen("http", "ws", 1), api(st, id));
     let Ok(socket) = web_sys::WebSocket::new(&url) else {
         retry(st);
         return;

@@ -178,6 +178,23 @@ impl Room {
         Ok(())
     }
 
+    /// Whether `update` only adds comments and replies: what a reader on a
+    /// review link may do.
+    fn only_comments(&self, update: &[u8]) -> bool {
+        let doc = scenar::shared::Shared::default();
+        if doc.apply(&self.encode()).is_err() {
+            return false;
+        }
+        let before = doc.read();
+        if doc.apply(update).is_err() {
+            return false;
+        }
+        let after = doc.read();
+        after.title == before.title
+            && after.acts == before.acts
+            && before.reviews.iter().all(|r| after.reviews.contains(r))
+    }
+
     fn send_others(&self, from: u64, bytes: &[u8]) {
         for (&peer, (tx, _)) in &self.peers {
             if peer != from {
@@ -193,13 +210,18 @@ impl Room {
 
     /// Handles one message of the browser `from`, answering on `reply`.
     /// Returns false when the browser must be closed.
-    fn receive(&mut self, from: u64, message: Message, reply: &mpsc::UnboundedSender<Vec<u8>>) -> bool {
+    /// A reader on a review link (`reader`) only adds comments: any other
+    /// change of theirs is dropped.
+    fn receive(&mut self, from: u64, message: Message, reply: &mpsc::UnboundedSender<Vec<u8>>, reader: bool) -> bool {
         match message {
             Message::Sync(SyncMessage::SyncStep1(sv)) => {
                 let diff = self.doc.transact().encode_state_as_update_v1(&sv);
                 _ = reply.send(Message::Sync(SyncMessage::SyncStep2(diff)).encode_v1());
             }
             Message::Sync(SyncMessage::SyncStep2(update) | SyncMessage::Update(update)) => {
+                if reader && !self.only_comments(&update) {
+                    return true;
+                }
                 match self.apply(from, update) {
                     Ok(()) => {}
                     Err(Refused::TooLarge) => {
@@ -250,8 +272,8 @@ impl Room {
     }
 }
 
-/// Serves one browser in `room` until it leaves.
-pub async fn serve(room: Arc<Mutex<Room>>, socket: WebSocket) {
+/// Serves one browser in `room` until it leaves; a `reader` only comments.
+pub async fn serve(room: Arc<Mutex<Room>>, socket: WebSocket, reader: bool) {
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
     let me = {
@@ -282,11 +304,48 @@ pub async fn serve(room: Arc<Mutex<Room>>, socket: WebSocket) {
             _ => continue,
         };
         let Ok(message) = Message::decode_v1(&bytes) else { break };
-        if !room.lock().await.receive(me, message, &tx) {
+        if !room.lock().await.receive(me, message, &tx, reader) {
             break;
         }
     }
     room.lock().await.leave(me);
     drop(tx);
     _ = writer.await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use scenar::model::Review;
+    use scenar::shared::Shared;
+
+    #[test]
+    fn a_reader_adds_comments_and_changes_nothing_else() {
+        let story = scenar::example::kerlaz();
+        let server = Shared::of(&story);
+        let room = Room {
+            id: "test".into(),
+            doc: Doc::new(),
+            present: HashMap::new(),
+            peers: HashMap::new(),
+            next_peer: 0,
+            dirty: false,
+            weight: 0,
+            idle_since: None,
+        };
+        room.doc.transact_mut().apply_update(Update::decode_v1(&server.encode()).unwrap()).unwrap();
+        let reader = Shared::default();
+        reader.apply(&server.encode()).unwrap();
+        let beat = story.acts[0].children[0].children[0].id;
+
+        let mut commented = reader.read();
+        commented.reviews.push(Review::new(beat, 0, 4, "Ana", "Trop long", 1.0));
+        assert!(room.only_comments(&reader.write(&commented).unwrap()));
+
+        let reader = Shared::default();
+        reader.apply(&server.encode()).unwrap();
+        let mut rewritten = reader.read();
+        rewritten.title = "Autre".into();
+        assert!(!room.only_comments(&reader.write(&rewritten).unwrap()));
+    }
 }

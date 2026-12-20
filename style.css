@@ -74,6 +74,8 @@ input:focus, textarea:focus { outline: none; }
 .fold:hover { background: var(--tint); color: var(--ink); }
 .panel > .fold { right: auto; left: 6px; }
 .app.fold-side { --side-w: 2.2em; }
+/* A review link: read and comment, nothing to rearrange or insert. */
+.app.reading .side-insert, .app.reading .script .btn.add { display: none; }
 .app.fold-side .side { padding: 0; overflow: hidden; }
 .app.fold-side .side > :not(.fold) { display: none; }
 .app.fold-panel .panel { padding: 0; overflow: hidden; }

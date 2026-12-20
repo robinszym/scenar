@@ -75,7 +75,7 @@ pub fn App() -> impl IntoView {
         }
     };
     view! {
-        <div class="app" class:fold-side=side_folded class:fold-panel=panel_folded>
+        <div class="app" class:reading=st.reader class:fold-side=side_folded class:fold-panel=panel_folded>
             <header class="topbar">
                 <button class="btn" on:click=move |ev| st.toggle_popup(Popup::Timeline, &ev)>"☰"</button>
                 <span class="logo">"Scenar"</span>

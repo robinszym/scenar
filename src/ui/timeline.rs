@@ -4,6 +4,7 @@
 //! browser opened, which the Fichier tab shows.
 
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 use scenar::model::{Level, Live};
 
 use super::more;
@@ -57,6 +58,7 @@ pub fn kept(st: State) -> impl IntoView {
         }
     };
     let warns = move || matches!(st.sync.get(), Sync::TooLarge | Sync::Missing | Sync::Offline);
+    let review = review_link(st);
     let who = move || {
         st.peers
             .get()
@@ -75,6 +77,53 @@ pub fn kept(st: State) -> impl IntoView {
                 prop:value=storage::name()
                 on:change=move |ev| link::set_name(event_target_value(&ev))
             />
+        </div>
+        {review}
+    }
+    .into_any()
+}
+
+/// On a story's link, the review link that lets others read and comment;
+/// on a review link, what it allows.
+fn review_link(st: State) -> AnyView {
+    if st.reader {
+        return view! {
+            <p class="hint">"Relecture : tu lis et tu commentes. Sélectionne un passage, puis " {super::tools::comment_shortcut()} "."</p>
+        }
+        .into_any();
+    }
+    let Some(id) = st.link else { return ().into_any() };
+    let url = RwSignal::new(None::<String>);
+    let make = move |_| {
+        leptos::task::spawn_local(async move {
+            match link::make_review(id).await {
+                Some(u) => url.set(Some(u)),
+                None => storage::alert("Le lien de relecture n'a pas pu être créé."),
+            }
+        })
+    };
+    let withdraw = move |_| {
+        if storage::confirm("Retirer le lien de relecture ? Il n'ouvrira plus rien.") {
+            leptos::task::spawn_local(async move {
+                if link::drop_review(id).await {
+                    url.set(None);
+                }
+            })
+        }
+    };
+    view! {
+        <div class="kept">
+            {move || match url.get() {
+                None => view! {
+                    <button class="btn" title="Un lien pour lire et commenter, sans pouvoir modifier" on:click=make>"Lien de relecture"</button>
+                }.into_any(),
+                Some(u) => view! {
+                    <input class="title name" readonly prop:value=u on:focus=|ev| {
+                        if let Some(i) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) { i.select() }
+                    }/>
+                    <button class="btn" on:click=withdraw>"Retirer"</button>
+                }.into_any(),
+            }}
         </div>
     }
     .into_any()

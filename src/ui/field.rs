@@ -98,7 +98,7 @@ fn bind<E: Editable + 'static>(
 pub fn line(st: State, field: Field, class: &'static str, label: &'static str) -> impl IntoView {
     let node = NodeRef::<leptos::html::Input>::new();
     let typed = bind(st, field, move || node.get());
-    view! { <input class=class aria-label=label node_ref=node on:input=move |_| typed()/> }
+    view! { <input class=class aria-label=label node_ref=node prop:readOnly=st.reader on:input=move |_| typed()/> }
 }
 
 /// The text area of a beat.
@@ -111,6 +111,7 @@ pub fn area(st: State, id: u64) -> impl IntoView {
             aria-label="Texte du beat"
             placeholder="Écris le beat."
             data-beat=id.to_string()
+            prop:readOnly=st.reader
             node_ref=node
             on:input=move |_| typed()
         ></textarea>

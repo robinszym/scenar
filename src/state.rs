@@ -96,6 +96,9 @@ pub struct State {
     /// The id of the shared link the page is on; `None` on the private
     /// draft, which only this browser keeps.
     pub link: Option<&'static str>,
+    /// Whether the page is a review link, `link` then its token: the story
+    /// is read and commented, nothing else.
+    pub reader: bool,
     pub sync: RwSignal<Sync>,
     /// The others on the link.
     pub peers: RwSignal<Vec<Peer>>,
@@ -138,7 +141,10 @@ pub struct State {
 
 impl State {
     pub fn new() -> State {
-        let link: Option<&'static str> = link::id_in(&storage::path()).map(|id| &*Box::leak(id.into_boxed_str()));
+        let path = storage::path();
+        let reader = link::review_in(&path).is_some();
+        let link: Option<&'static str> =
+            link::id_in(&path).or_else(|| link::review_in(&path)).map(|id| &*Box::leak(id.into_boxed_str()));
         let shared = match link {
             None => Shared::of(&storage::load().unwrap_or_else(scenar::example::kerlaz)),
             Some(id) => {
@@ -204,6 +210,7 @@ impl State {
             story,
             shared,
             link,
+            reader,
             sync: RwSignal::new(if link.is_some() { Sync::Connecting } else { Sync::Offline }),
             peers: RwSignal::new(Vec::new()),
             selected,
@@ -230,7 +237,9 @@ impl State {
             Some(id) => {
                 link::open(st, id);
                 Effect::new(move |_| {
-                    story.with(|s| storage::remember(id, &s.title));
+                    if !reader {
+                        story.with(|s| storage::remember(id, &s.title));
+                    }
                     link::keep(st);
                 })
             }
@@ -243,6 +252,18 @@ impl State {
     pub fn edit<R>(&self, change: impl FnOnce(&mut Story) -> R) -> R {
         let mut next = self.story.get_untracked();
         let result = change(&mut next);
+        if self.reader {
+            // A reader comments; the story stays as it is.
+            let was = self.story.get_untracked();
+            next.title = was.title;
+            next.acts = was.acts;
+            next.reviews.retain(|r| !was.reviews.iter().any(|w| w.id == r.id) || was.reviews.contains(r));
+            for w in was.reviews {
+                if !next.reviews.iter().any(|r| r.id == w.id) {
+                    next.reviews.push(w);
+                }
+            }
+        }
         let update = self.shared.with_value(|s| s.write(&next));
         self.settle(update);
         result
@@ -250,6 +271,9 @@ impl State {
 
     /// Applies the edit a reader made to a text as they saw it.
     pub fn splice(&self, field: Field, seen: &str, edit: &Splice) {
+        if self.reader {
+            return;
+        }
         let update = self.shared.with_value(|s| s.splice(field, seen, edit));
         self.settle(update);
     }

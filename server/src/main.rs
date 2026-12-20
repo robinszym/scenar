@@ -72,6 +72,9 @@ async fn main() {
         .route("/api/stories/{id}", get(exists))
         .route("/api/stories/{id}/live", get(live))
         .route("/api/stories/{id}/doc", get(doc).post(merge))
+        .route("/api/stories/{id}/review", post(review_link).delete(review_unlink))
+        .route("/api/review/{token}", get(review_exists))
+        .route("/api/review/{token}/live", get(review_live))
         .route("/api/me", get(me))
         .route("/api/mine", get(mine))
         .route("/login/start", get(login_start))
@@ -324,7 +327,72 @@ async fn live(State(app): State<App>, Path(id): Path<String>, ws: WebSocketUpgra
     let Some(room) = (if valid_id(&id) { app.rooms.open(&id).await } else { None }) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    ws.max_message_size(MAX_BYTES + 1024).on_upgrade(move |socket| room::serve(room, socket))
+    ws.max_message_size(MAX_BYTES + 1024).on_upgrade(move |socket| room::serve(room, socket, false))
+}
+
+// Review links, as on review.cheapmo.ch: /r/<token> opens the story to read
+// and comment, nothing else, without giving its link away. One per story:
+// `data/<id>.review` holds the token, `data/<token>.reviewof` the story.
+// Whoever has the story's link makes or withdraws it.
+
+/// The review token of `id`, made if need be.
+async fn review_link(State(app): State<App>, Path(id): Path<String>) -> Response {
+    if !(valid_id(&id) && app.data.join(format!("{id}.ydoc")).exists()) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let mine = app.data.join(format!("{id}.review"));
+    if let Ok(token) = tokio::fs::read_to_string(&mine).await
+        && valid_token(&token)
+    {
+        return token.into_response();
+    }
+    let token = fresh_id() + &fresh_id()[..8];
+    let made = async {
+        tokio::fs::write(app.data.join(format!("{token}.reviewof")), &id).await?;
+        tokio::fs::write(&mine, &token).await
+    };
+    match made.await {
+        Ok(()) => (StatusCode::CREATED, token).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// Withdraws the review link of `id`: its token opens nothing any more.
+async fn review_unlink(State(app): State<App>, Path(id): Path<String>) -> StatusCode {
+    if !valid_id(&id) {
+        return StatusCode::NOT_FOUND;
+    }
+    let mine = app.data.join(format!("{id}.review"));
+    if let Ok(token) = tokio::fs::read_to_string(&mine).await
+        && valid_token(&token)
+    {
+        _ = tokio::fs::remove_file(app.data.join(format!("{token}.reviewof"))).await;
+    }
+    _ = tokio::fs::remove_file(&mine).await;
+    StatusCode::NO_CONTENT
+}
+
+fn valid_token(token: &str) -> bool {
+    token.len() == ID_LEN + 8 && token.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// The story a review token opens.
+async fn reviewed(app: &App, token: &str) -> Option<String> {
+    if !valid_token(token) {
+        return None;
+    }
+    let id = tokio::fs::read_to_string(app.data.join(format!("{token}.reviewof"))).await.ok()?;
+    valid_id(&id).then_some(id)
+}
+
+async fn review_exists(State(app): State<App>, Path(token): Path<String>) -> StatusCode {
+    if reviewed(&app, &token).await.is_some() { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND }
+}
+
+async fn review_live(State(app): State<App>, Path(token): Path<String>, ws: WebSocketUpgrade) -> Response {
+    let Some(id) = reviewed(&app, &token).await else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(room) = app.rooms.open(&id).await else { return StatusCode::NOT_FOUND.into_response() };
+    ws.max_message_size(MAX_BYTES + 1024).on_upgrade(move |socket| room::serve(room, socket, true))
 }
 
 #[cfg(test)]
