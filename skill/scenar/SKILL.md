@@ -23,7 +23,7 @@ Scenar tourne en ligne sur **https://scenar.cheapmo.ch** : tous ceux qui ont le 
    Donne-lui toujours aussi le lien en clair.
 3. Écris dans ce scénario avec `scenar pull` / `push` (voir plus bas), pendant que l'utilisateur écrit dans la page. Chacun voit les modifications de l'autre en direct.
 
-Si une commande `scenar` échoue faute de réseau (domaine bloqué, « could not resolve host », 403 du proxy) : dis à l'utilisateur d'autoriser `scenar.cheapmo.ch` dans **Paramètres → Capacités** (sur un plan Team ou Enterprise, c'est l'admin qui le fait), et en attendant écris un `.fountain` qu'il importe avec **Fichier → Importer** sur https://scenar.cheapmo.ch. Si `scenar` dit qu'il n'a pas de binaire pour cette machine, même chose : `.fountain`.
+Si une commande `scenar` échoue faute de réseau (domaine bloqué, « could not resolve host », 403 du proxy) : donne-lui ce lien cliquable, [Paramètres → Capacités](https://claude.ai/settings/capabilities), et dis-lui d'y ajouter `scenar.cheapmo.ch` aux domaines autorisés, puis d'ouvrir une nouvelle conversation (sur un plan Team ou Enterprise, c'est l'admin qui le fait), et en attendant écris un `.fountain` qu'il importe avec **Fichier → Importer** sur https://scenar.cheapmo.ch. Si `scenar` dit qu'il n'a pas de binaire pour cette machine, même chose : `.fountain`.
 
 Sans aucun moyen de lancer de commande (ChatGPT, un chat sans outils), écris directement le `.fountain`.
 
