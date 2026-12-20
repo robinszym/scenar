@@ -192,14 +192,16 @@ impl Room {
                 let diff = self.doc.transact().encode_state_as_update_v1(&sv);
                 _ = reply.send(Message::Sync(SyncMessage::SyncStep2(diff)).encode_v1());
             }
-            Message::Sync(SyncMessage::SyncStep2(update) | SyncMessage::Update(update)) => match self.apply(from, update) {
-                Ok(()) => {}
-                Err(Refused::TooLarge) => {
-                    _ = reply.send(Message::Custom(TOO_LARGE, Vec::new()).encode_v1());
-                    return false;
+            Message::Sync(SyncMessage::SyncStep2(update) | SyncMessage::Update(update)) => {
+                match self.apply(from, update) {
+                    Ok(()) => {}
+                    Err(Refused::TooLarge) => {
+                        _ = reply.send(Message::Custom(TOO_LARGE, Vec::new()).encode_v1());
+                        return false;
+                    }
+                    Err(Refused::NotAnUpdate) => return false,
                 }
-                Err(Refused::NotAnUpdate) => return false,
-            },
+            }
             Message::Awareness(update) => {
                 let mine = &mut self.peers.get_mut(&from).expect("a connected peer").1;
                 for (&client, entry) in &update.clients {

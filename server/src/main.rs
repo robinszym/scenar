@@ -10,8 +10,9 @@
 //! address; nothing expires.
 //!
 //! It serves the listening socket systemd passes it (socket activation),
-//! else `127.0.0.1:SCENAR_PORT`. Environment: `SCENAR_DATA`, the directory of
-//! the stories, `SCENAR_PORT`, 4010 by default, and `SCENAR_SITE`, the
+//! else `SCENAR_HOST:SCENAR_PORT`. Environment: `SCENAR_DATA`, the directory of
+//! the stories, `SCENAR_HOST`, 127.0.0.1 by default (0.0.0.0 in a container),
+//! `SCENAR_PORT`, 4010 by default, and `SCENAR_SITE`, the
 //! directory of the built site (`trunk build`): when given, the server serves
 //! it too, so that one process runs all of Scenar.
 
@@ -75,8 +76,10 @@ async fn main() {
             axum::serve(listener, router).with_graceful_shutdown(stopped()).await
         }
         None => {
-            let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.expect("the port is free");
-            println!("scenar-server on 127.0.0.1:{port}");
+            let host: IpAddr =
+                std::env::var("SCENAR_HOST").ok().and_then(|h| h.parse().ok()).unwrap_or(Ipv4Addr::LOCALHOST.into());
+            let listener = tokio::net::TcpListener::bind((host, port)).await.expect("the port is free");
+            println!("scenar-server on {host}:{port}");
             axum::serve(listener, router).with_graceful_shutdown(stopped()).await
         }
     }
