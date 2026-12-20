@@ -156,8 +156,9 @@ a.row { color: inherit; text-decoration: none; }
    script has: one page fills it up to a comfortable size; once two pages
    fit, it is set in pages side by side, as many as fit. */
 .script { container: script / inline-size; min-height: 0; min-width: 0; }
-/* Like a word processor: the page keeps its width and its type whatever the window; a narrow window scrolls. */
-.pages { height: 100%; overflow: auto; padding: 1.2em 1em 4em 0.4em; font-size: 17px; }
+/* Like a word processor: the page keeps its lines whatever the window. Short of room
+   it shrinks whole, as a zoom does (60em: the page with its margins; PAGE_PX in ui/mod.rs). */
+.pages { height: 100%; overflow: auto; padding: 1.2em 1em 4em 0.4em; font-size: min(17px, 100cqi / 60); }
 /* The text column sits in the middle of the script, as on a screenplay
    page, while the margin on its right keeps room for the notes. */
 .act { border-left: 2px solid transparent; width: fit-content; margin: 0 auto; }
@@ -167,10 +168,15 @@ a.row { color: inherit; text-decoration: none; }
 .pages > .act:first-child > .act-head { margin-top: 0; }
 .act-head .title { flex: 1; min-width: 0; color: var(--acc); text-transform: uppercase; letter-spacing: 0.12em; }
 .scene { margin-bottom: 1.2em; }
+/* A page of the screenplay ends: its number on the right, as printed. */
+/* A page of the screenplay ends: a grey gap between two sheets, the new page's
+   number at the right edge of the text, as printed. Same columns as .beat. */
+.page-break { display: grid; grid-template-columns: 3em 60ch 16em; gap: 0 1em; margin: 0.4em 0 1.2em; padding: 0.35em 0; background: var(--tint); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.page-break span { grid-column: 2; justify-self: end; color: var(--ink); }
 .slug { display: flex; align-items: center; gap: 1em; margin: 1.2em 0 0.9em; font-weight: 700; break-after: avoid; }
 .slug .grip { flex: none; width: 3.75em; font-size: 0.8em; text-align: right; color: var(--mute); font-weight: 400; }
 .slug .title { flex: 1; min-width: 0; font-weight: 700; text-transform: uppercase; }
-.beat { display: grid; grid-template-columns: 3em 64ch 16em; gap: 0 1em; padding: 0.2em 0; margin-bottom: 0.8em; border-radius: 3px; break-inside: avoid; }
+.beat { display: grid; grid-template-columns: 3em 60ch 16em; /* 60 characters: a screenplay's action line, 6in of Courier 12 */ gap: 0 1em; padding: 0.2em 0; margin-bottom: 0.8em; border-radius: 3px; break-inside: avoid; }
 .margin { display: flex; justify-content: flex-end; align-items: flex-start; gap: 2px; font-size: 0.8em; padding-top: 0.25em; }
 .margin .n { color: var(--mute); line-height: 1.8em; min-width: 1.4em; text-align: right; }
 .grow { display: grid; border-left: 2px solid transparent; padding-left: 0.5em; margin-left: calc(-0.5em - 2px); }

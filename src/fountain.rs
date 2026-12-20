@@ -247,6 +247,26 @@ pub fn lines(text: &str) -> (usize, usize) {
     (all, dialogue)
 }
 
+/// Where pages start: for each block, in reading order, its id, the lines
+/// it takes and whether it is a scene heading, gives the blocks that open a
+/// page after the first, with that page's number. A heading never ends a
+/// page: it goes over with its first line.
+/// shortcut: breaks fall between beats, never inside one as a typeset
+/// script would; a page can run a few lines long or short.
+pub fn page_starts(blocks: impl IntoIterator<Item = (u64, usize, bool)>) -> Vec<(u64, usize)> {
+    let (mut used, mut page, mut starts) = (0, 1, Vec::new());
+    for (id, lines, heading) in blocks {
+        let needs = if heading { lines + 1 } else { lines };
+        if used > 0 && used + needs > LINES_PER_PAGE {
+            page += 1;
+            used = 0;
+            starts.push((id, page));
+        }
+        used += lines;
+    }
+    starts
+}
+
 /// The story as a Fountain screenplay, archived blocks left out: acts as
 /// `#` sections, scenes as headings (forced with `.` when they do not read
 /// as one), beats as paragraphs.
@@ -357,6 +377,14 @@ mod tests {
         assert_eq!(back.title, "Le Phare");
         assert_eq!(outline(&back), outline(&s));
         assert_eq!(outline(&s)[5].1, "Léa descend.\n\nANNE\n(bas)\nBienvenue.");
+    }
+
+    #[test]
+    fn pages_break_between_blocks_and_keep_headings_with_their_text() {
+        // 53 lines, then a heading that would end the page: it opens page 2.
+        let blocks = [(1, 2, true), (2, 51, false), (3, 2, true), (4, 4, false), (5, 50, false)];
+        assert_eq!(page_starts(blocks), vec![(3, 2), (5, 3)]);
+        assert_eq!(page_starts([(1, 70, false), (2, 1, false)]), vec![(2, 2)]);
     }
 
     #[test]

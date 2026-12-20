@@ -91,6 +91,15 @@ fn Act(id: u64) -> impl IntoView {
     }
 }
 
+/// Where a page of the screenplay starts, its number on the right as a
+/// script prints it: `2.`.
+fn page_break(st: State, id: u64) -> impl IntoView {
+    move || {
+        let page = st.pages.with(|p| p.iter().find(|s| s.0 == id).map(|s| s.1))?;
+        Some(view! { <div class="page-break" aria-label=format!("Page {page}")><span>{format!("{page}.")}</span></div> })
+    }
+}
+
 #[component]
 fn Scene(id: u64) -> impl IntoView {
     let st = expect_context::<State>();
@@ -103,6 +112,7 @@ fn Scene(id: u64) -> impl IntoView {
     };
     view! {
         <section class="scene" class:sel=move || st.is_selected(id) id=dom_id(id)>
+            {page_break(st, id)}
             <div
                 class=move || format!("slug{}", dnd::class(st, id))
                 on:click=move |_| st.select(id)
@@ -117,6 +127,7 @@ fn Scene(id: u64) -> impl IntoView {
                 {more(st, id)}
             </div>
             <For each=move || beats.get() key=|id| *id let:beat>
+                {page_break(st, beat)}
                 <Beat id=beat/>
             </For>
             <button class="btn add" on:click=add>"+ beat"</button>

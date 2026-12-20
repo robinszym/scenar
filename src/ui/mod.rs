@@ -45,6 +45,10 @@ fn more(st: State, id: u64) -> impl IntoView {
     }
 }
 
+/// The width of the script's page at full size: 60em of 17px, as the
+/// stylesheet sets `.pages`.
+const PAGE_PX: f64 = 60.0 * 17.0;
+
 #[component]
 pub fn App() -> impl IntoView {
     let st = State::new();
@@ -75,8 +79,31 @@ pub fn App() -> impl IntoView {
             storage::set_folded(which, s.get_untracked());
         }
     };
+    // Where the page would not fit beside it at full size, the side column
+    // folds first; the page only shrinks after. `peek` opens it there anyway.
+    let width = RwSignal::new(storage::viewport().0);
+    let _resize = window_event_listener(leptos::ev::resize, move |_| width.set(storage::viewport().0));
+    let narrow = move || {
+        let w = width.get();
+        let side = (0.12 * w).clamp(220.0, 360.0);
+        let panel = match (w >= 1400.0, panel_folded.get()) {
+            (false, _) => 0.0,
+            (true, true) => 36.0,
+            (true, false) => (0.18 * w).clamp(300.0, 900.0),
+        };
+        w >= 900.0 && w - side - panel < PAGE_PX
+    };
+    let peek = RwSignal::new(false);
+    let side_shut = move || if narrow() { !peek.get() } else { side_folded.get() };
+    let side_click = move |ev| {
+        if narrow() {
+            peek.update(|p| *p = !*p);
+        } else {
+            fold("side", side_folded)(ev);
+        }
+    };
     view! {
-        <div class="app" class:reading=st.reader class:fold-side=side_folded class:fold-panel=panel_folded>
+        <div class="app" class:reading=st.reader class:fold-side=side_shut class:fold-panel=panel_folded>
             <header class="topbar">
                 <button class="btn" title="Le panneau" on:click=move |ev| st.toggle_popup(Popup::Panel, &ev)>
                     {move || match warnings() {
@@ -93,8 +120,8 @@ pub fn App() -> impl IntoView {
                 </span>
             </header>
             <nav class="side">
-                <button class="fold" title=move || if side_folded.get() { "Déplier" } else { "Replier" }
-                    on:click=fold("side", side_folded)>{move || if side_folded.get() { "›" } else { "‹" }}</button>
+                <button class="fold" title=move || if side_shut() { "Déplier" } else { "Replier" }
+                    on:click=side_click>{move || if side_shut() { "›" } else { "‹" }}</button>
                 <div class="logo">"Scenar"</div>
                 {timeline::who(st)}
                 <div class="side-tabs">

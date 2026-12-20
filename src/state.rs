@@ -146,6 +146,8 @@ pub struct State {
     pub live: Memo<Vec<Live>>,
     /// The living beats, in the order the engine numbers them.
     pub beats: Memo<Vec<u64>>,
+    /// The blocks that open a page of the screenplay, with its number.
+    pub pages: Memo<Vec<(u64, usize)>>,
     pub analysis: Memo<Analysis>,
     /// The selection: the selected block if it lives, else the first
     /// scene, then the blocks that hold it, up to its act.
@@ -183,6 +185,20 @@ impl State {
         let live = Memo::new(move |_| story.with(Story::live));
         let beats: Memo<Vec<u64>> =
             Memo::new(move |_| live.with(|l| l.iter().filter(|n| n.level == Level::Beat).map(|n| n.id).collect()));
+        let pages = Memo::new(move |_| {
+            story.with(|s| {
+                live.with(|l| {
+                    scenar::fountain::page_starts(l.iter().filter(|n| n.level != Level::Act).map(|n| {
+                        let lines = match n.level {
+                            // The heading and the blank line after it, as Durée counts.
+                            Level::Scene => 2,
+                            _ => s.find(n.id).map_or(1, |b| scenar::fountain::lines(&b.text).0),
+                        };
+                        (n.id, lines, n.level == Level::Scene)
+                    }))
+                })
+            })
+        });
         let analysis = Memo::new(move |_| {
             story.with(|s| {
                 beats.with(|b| engine::analyze(b.iter().map(|&id| s.find(id).map_or("", |n| n.text.as_str()))))
@@ -254,6 +270,7 @@ impl State {
             drop: RwSignal::new(None),
             live,
             beats,
+            pages,
             analysis,
             path,
             lit,
