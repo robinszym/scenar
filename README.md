@@ -12,6 +12,8 @@ en temps réel, grâce au CRDT Yrs.
 - `src/model.rs` : l'arbre Acte → Scène → Beat, l'archivage, le format JSON.
 - `src/shared.rs`, `src/rank.rs` : le scénario partagé, document Yrs, et
   l'ordre des blocs frères.
+- `src/fountain.rs` : l'import d'un scénario `.fountain` (sections → actes,
+  en-têtes de scène → scènes, paragraphes → beats).
 - `src/example.rs` : le scénario d'exemple de la première visite.
 - `src/state.rs`, `src/link.rs`, `src/dnd.rs`, `src/storage.rs`, `src/ui/` :
   la page ; `fonts/` : Courier Prime (OFL).
@@ -34,3 +36,8 @@ du compte `geiger` qui sert la socket que systemd lui passe (scénarios dans
 
 Le code est sous licence MIT (voir `LICENSE`). La police Courier Prime,
 dans `fonts/`, reste sous sa propre licence SIL OFL 1.1 (`fonts/OFL.txt`).
+
+## Écrire avec une IA
+
+- `skill/scenar/SKILL.md` est un skill (format Agent Skills) qui apprend à Claude, à Codex ou à tout assistant qui le lit la syntaxe `@déclarer` / `!payer`, les quatre règles, et l'import Fountain. `skill/build.sh` l'assemble dans `target/skill/scenar` avec le site compilé et les binaires de la machine, plus un zip. Une fois le dossier copié dans `~/.claude/skills/`, Claude Code lance Scenar (`scripts/start.sh` : un seul processus, qui sert le site et les scénarios partagés sur le port 8093) et écrit avec toi dans le même scénario. Sur Claude.ai, le zip ajouté dans Réglages → Capacités → Skills ne sert qu'à écrire : rien n'y peut lancer de serveur.
+- `cli/` est la commande `scenar` (`cargo install --path cli`) : `scenar pull <lien> f.json`, `scenar push <lien> f.json`, `scenar new <serveur> f.fountain`. Elle lit et modifie un scénario partagé pendant que d'autres l'éditent dans leur navigateur, par `GET` / `POST /api/stories/{id}/doc`.

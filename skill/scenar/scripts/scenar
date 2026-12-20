@@ -1,0 +1,3 @@
+#!/bin/sh
+# The scenar command bundled with the skill, for this machine.
+exec "$(cd "$(dirname "$0")/.." && pwd)/bin/$(uname -s)-$(uname -m)/scenar" "$@"

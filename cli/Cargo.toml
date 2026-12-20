@@ -1,0 +1,14 @@
+[package]
+name = "scenar-cli"
+version = "0.1.0"
+edition = "2024"
+description = "Reads and edits a shared Scenar story from the command line, alongside the people writing in it."
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "scenar"
+path = "src/main.rs"
+
+[dependencies]
+scenar = { path = ".." }

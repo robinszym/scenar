@@ -1489,6 +1489,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenar-cli"
+version = "0.1.0"
+dependencies = [
+ "scenar",
+]
+
+[[package]]
 name = "scenar-server"
 version = "0.1.0"
 dependencies = [
