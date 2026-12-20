@@ -85,10 +85,12 @@ pub fn App() -> impl IntoView {
                     }}
                 </button>
                 <span class="logo">"Scenar"</span>
-                {timeline::who(st)}
-                <button class="btn" title="Les actes et les scènes" on:click=move |ev| st.toggle_popup(Popup::Timeline, &ev)>
-                    "Frise"
-                </button>
+                <span class="end">
+                    {timeline::who(st)}
+                    <button class="btn" title="Les actes et les scènes" on:click=move |ev| st.toggle_popup(Popup::Timeline, &ev)>
+                        "Frise"
+                    </button>
+                </span>
             </header>
             <nav class="side">
                 <button class="fold" title=move || if side_folded.get() { "Déplier" } else { "Replier" }
