@@ -15,9 +15,9 @@ Scenar tourne en ligne sur **https://scenar.cheapmo.ch** : tous ceux qui ont le 
 
 1. Choisis le scénario sur lequel vous allez écrire ensemble :
    - L'utilisateur donne un lien partagé (`https://…/` suivi de 16 lettres et chiffres) : prends celui-là.
-   - Il donne un fichier `.fountain` ou `.json` : `scenar new https://scenar.cheapmo.ch <fichier>`.
-   - Sinon : `scenar new https://scenar.cheapmo.ch`, qui crée un scénario vide.
-   `new` affiche le lien du nouveau scénario.
+   - Sinon, il faut un nouveau scénario. Sur scenar.cheapmo.ch, seul quelqu'un de connecté (compte login.cheapmo.ch) en crée un : demande à l'utilisateur d'ouvrir https://scenar.cheapmo.ch, de se connecter (Fichier → Se connecter), de cliquer « Sauver » et de te donner le lien. Le scénario sera dans « Mes scénarios ».
+   - S'il a un fichier `.fountain` ou `.json`, remplis ensuite ce scénario avec : `scenar fill <lien> <fichier>`.
+   - Sur un serveur sans comptes (le tien, en local), `scenar new <serveur> [fichier]` crée directement le scénario et affiche son lien.
 2. Ouvre ce lien pour l'utilisateur :
    - Dans l'app Claude (desktop), ouvre-le dans le navigateur intégré.
    - Sur un ordinateur, sinon : `open <lien>` (macOS) ou `xdg-open <lien>` (Linux).
@@ -30,6 +30,10 @@ Si une commande `scenar` échoue faute de réseau (domaine bloqué, « could not
 Sans aucun moyen de lancer de commande (ChatGPT, un chat sans outils), écris directement le `.fountain`.
 
 **Hors ligne, ou si l'utilisateur veut garder le scénario sur sa machine** (Claude Code sur macOS) : `sh <skill>/scripts/start.sh` lance Scenar en local et affiche son adresse (`http://localhost:8093`) ; utilise-la à la place de https://scenar.cheapmo.ch. Les scénarios y sont gardés dans `~/.scenar/stories`, et seul cet ordinateur y a accès.
+
+## Versions et relecture
+
+Dans le site, l'onglet Versions garde le scénario tel qu'il est sous un nom, comme un commit ; une barre dans la marge montre ce qui a changé depuis, mot à mot. Après une passe importante de ta part, propose en une phrase d'en créer une. Pour des retours sans risque, Fichier → « Lien de relecture » donne un lien où l'on lit et commente sans pouvoir modifier.
 
 ## Les éléments : une passe que tu fais toi-même
 

@@ -4,6 +4,7 @@
 //!     scenar pull <link> <file.json>   the story, as JSON, into the file
 //!     scenar push <link> <file.json>   the file's changes, onto the story
 //!     scenar new <server> [file]       a new shared story, blank or from a .json or .fountain file
+//!     scenar fill <link> <file>        the story replaced by a .json or .fountain file
 //!
 //! `pull` keeps beside the file, as `<file>.base`, the document it read.
 //! `push` replays the file's changes on that document, not on the latest
@@ -25,7 +26,8 @@ fn main() -> ExitCode {
         ["push", link, file] => push(link, file),
         ["new", server, file] => new(server, Some(file)),
         ["new", server] => new(server, None),
-        _ => Err("usage : scenar pull|push <lien> <fichier.json>  ou  scenar new <serveur> [fichier]".into()),
+        ["fill", link, file] => fill(link, file),
+        _ => Err("usage : scenar pull|push <lien> <fichier.json>, scenar new <serveur> [fichier], scenar fill <lien> <fichier>".into()),
     };
     match run {
         Ok(said) => {
@@ -65,6 +67,9 @@ fn curl(url: &str, body: Option<&str>) -> Result<Vec<u8>, String> {
     let out = cmd.output().map_err(|e| format!("curl introuvable : {e}"))?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr).trim().to_string() + &String::from_utf8_lossy(&out.stdout);
+        if why.contains("401") || why.contains("sign in") {
+            return Err("ce serveur demande d'être connecté pour créer un scénario : crée-le dans le navigateur, puis `scenar fill <lien> <fichier>`".into());
+        }
         return Err(format!("le serveur a refusé : {why}"));
     }
     Ok(out.stdout)
@@ -104,16 +109,35 @@ fn push(link: &str, file: &str) -> Result<String, String> {
     pull(link, file).map(|s| format!("envoyé ; {s}"))
 }
 
+/// A .json or .fountain file, read as a story.
+fn read_story(file: &str) -> Result<Story, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{file} : {e}"))?;
+    if file.ends_with(".json") { Story::from_json(&text) } else { Ok(Story::from_fountain(&text, false)) }
+}
+
+/// Replaces the story at `link` by the file's, as a push of it would.
+fn fill(link: &str, file: &str) -> Result<String, String> {
+    let story = read_story(file)?;
+    let tmp = std::env::temp_dir().join(format!("scenar-fill-{}.json", std::process::id()));
+    let tmp = tmp.to_str().ok_or("dossier temporaire illisible")?.to_string();
+    pull(link, &tmp)?;
+    let mut now = Story::from_json(&std::fs::read_to_string(&tmp).map_err(|e| e.to_string())?)?;
+    now.title = story.title;
+    now.acts = story.acts;
+    std::fs::write(&tmp, now.to_json()).map_err(|e| e.to_string())?;
+    let pushed = push(link, &tmp);
+    _ = std::fs::remove_file(&tmp);
+    _ = std::fs::remove_file(base(&tmp));
+    pushed.map(|_| link.to_string())
+}
+
 fn new(server: &str, file: Option<&str>) -> Result<String, String> {
     if !web(server) {
         return Err(format!("« {server} » n'est pas l'adresse d'un serveur (http://… ou https://…)"));
     }
     let story = match file {
         None => Story::blank(),
-        Some(file) => {
-            let text = std::fs::read_to_string(file).map_err(|e| format!("{file} : {e}"))?;
-            if file.ends_with(".json") { Story::from_json(&text)? } else { Story::from_fountain(&text, false) }
-        }
+        Some(file) => read_story(file)?,
     };
     let sent = std::env::temp_dir().join(format!("scenar-{}.update", std::process::id()));
     let sent = sent.to_str().ok_or("dossier temporaire illisible")?.to_string();
@@ -130,7 +154,10 @@ mod tests {
 
     #[test]
     fn links_name_their_document() {
-        assert_eq!(doc_url("http://localhost:8093/UW3qsB5GNpbZ6agt/").unwrap(), "http://localhost:8093/api/stories/UW3qsB5GNpbZ6agt/doc");
+        assert_eq!(
+            doc_url("http://localhost:8093/UW3qsB5GNpbZ6agt/").unwrap(),
+            "http://localhost:8093/api/stories/UW3qsB5GNpbZ6agt/doc"
+        );
         assert!(doc_url("http://localhost:8093/").is_err());
         assert!(doc_url("UW3qsB5GNpbZ6agt").is_err());
         assert!(doc_url("--output=/tmp/x://a/ABCDEFGHIJKLMNOP").is_err());
