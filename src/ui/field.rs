@@ -109,7 +109,7 @@ pub fn area(st: State, id: u64) -> impl IntoView {
         <textarea
             rows="1"
             aria-label="Texte du beat"
-            placeholder="Écris le beat. @nom déclare un élément, !nom le paie."
+            placeholder="Écris le beat."
             data-beat=id.to_string()
             node_ref=node
             on:input=move |_| typed()

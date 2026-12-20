@@ -42,7 +42,6 @@ input:focus, textarea:focus { outline: none; }
 .btn::before { content: "["; color: var(--mute); }
 .btn::after { content: "]"; color: var(--mute); }
 .btn:hover { color: var(--acc); }
-.btn.warns { color: var(--acc); }
 .more { flex: none; width: 1.8em; height: 1.8em; line-height: 1.8em; text-align: center; border-radius: 3px; color: var(--mute); opacity: 0; }
 .row:hover .more, .beat:hover .more, .slug:hover .more, .act-head:hover .more, .more.open, .more:focus-visible { opacity: 1; }
 .more:hover, .more.open { color: var(--acc); background: var(--line); }
@@ -83,7 +82,7 @@ input:focus, textarea:focus { outline: none; }
 .row.link:hover { background: var(--line); }
 .row.sel, .row.link.sel:hover { background: var(--sel); }
 .row.link.hl { box-shadow: inset 2px 0 var(--acc); }
-.row.warns .label::after { content: " ▪"; color: var(--acc); }
+.row.warns .label::after { content: " ▪"; color: var(--mute); }
 .tree-actions, .actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .tree-actions { margin-top: 16px; }
 a.row { color: inherit; text-decoration: none; }
@@ -98,25 +97,25 @@ a.row { color: inherit; text-decoration: none; }
 .actions { margin-bottom: 12px; }
 .option { display: block; margin-bottom: 12px; font-size: 0.85em; color: var(--mute); cursor: pointer; }
 
-/* The frieze: one band, partitioned into acts, scenes and beats, whose
-   widths the page sets in proportion; separators are inset shadows, so that
+/* The frieze: one band as wide as the page, partitioned into acts, scenes
+   and beats, whose widths the page sets in proportion; separators are inset shadows, so that
    they take no width. The arcs hang below. */
 .frieze { overflow-x: auto; overflow-y: hidden; background: var(--side); border-bottom: 1px solid var(--line); padding: 0 var(--pad); }
-.frieze-inner { min-width: calc(var(--weight) * 1em / 40); padding: 10px 0 8px; }
+.frieze-inner { padding: 10px 0 8px; }
 .band { display: flex; background: var(--paper); box-shadow: inset 0 0 0 1px var(--mute); }
 .cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; box-shadow: inset 1px 0 var(--mute); }
 .band > .cell:first-child { box-shadow: none; }
 .row-of { display: flex; flex: 1; }
 .row-of > .cell:first-child { box-shadow: none; }
 .cell-title { display: block; width: 100%; padding: 0 0.5em; line-height: 1.8em; white-space: nowrap; overflow: hidden; overflow: clip; text-overflow: ellipsis; box-shadow: inset 0 -1px var(--line); }
-.act-cell > .cell-title { text-align: center; }
+.act-cell > .cell-title { font-weight: bold; }
 .scene-cell > .cell-title { font-size: 0.9em; }
 .cell-title .number { color: var(--mute); }
 .beat-cell { height: 1.2em; }
 .cell-title:hover, .beat-cell:hover, .beat-cell.pointed { background: var(--tint); }
 .cell.sel > .cell-title, .beat-cell.sel { background: var(--sel); }
 .beat-cell.hl { background: var(--acc-soft); }
-.beat-cell.warns { background: var(--acc); }
+.beat-cell.warns { background: color-mix(in srgb, var(--mute) 45%, transparent); }
 .arcs { display: block; width: 100%; height: var(--arc-h); overflow: visible; }
 .arcs path { fill: none; stroke: var(--mute); stroke-opacity: 0.6; stroke-width: 1.2; vector-effect: non-scaling-stroke; pointer-events: none; }
 .arcs path.hit { stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }
@@ -127,7 +126,9 @@ a.row { color: inherit; text-decoration: none; }
    fit, it is set in pages side by side, as many as fit. */
 .script { container: script / inline-size; min-height: 0; min-width: 0; }
 .pages { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 1.2em 1em 4em 0.4em; font-size: clamp(15px, calc(100cqi / 62), 24px); }
-.act { border-left: 2px solid transparent; }
+/* The text column sits in the middle of the script, as on a screenplay
+   page, while the margin on its right keeps room for the notes. */
+.act { border-left: 2px solid transparent; padding-left: max(0px, min(50cqi - 5em - 32ch, 100cqi - 17em - 64ch)); }
 .scene { border-left: 2px solid transparent; margin-left: 4px; }
 .act.sel, .scene.sel { border-left-color: var(--mute); }
 .act-head { display: flex; align-items: center; gap: 0.5em; margin: 2em 0 0.7em calc(3em + 6px); color: var(--acc); font-size: 0.8em; letter-spacing: 0.12em; text-transform: uppercase; break-after: avoid; }
@@ -137,7 +138,7 @@ a.row { color: inherit; text-decoration: none; }
 .slug { display: flex; align-items: center; gap: 1em; margin: 1.2em 0 0.9em; font-weight: 700; break-after: avoid; }
 .slug .grip { flex: none; width: 3.75em; font-size: 0.8em; text-align: right; color: var(--mute); font-weight: 400; }
 .slug .title { flex: 1; min-width: 0; font-weight: 700; text-transform: uppercase; }
-.beat { display: grid; grid-template-columns: 3em minmax(0, 64ch) minmax(14em, 1fr); gap: 0 1em; padding: 0.2em 0; margin-bottom: 0.8em; border-radius: 3px; break-inside: avoid; }
+.beat { display: grid; grid-template-columns: 3em minmax(0, 64ch) minmax(10em, 1fr); gap: 0 1em; padding: 0.2em 0; margin-bottom: 0.8em; border-radius: 3px; break-inside: avoid; }
 .margin { display: flex; justify-content: flex-end; align-items: flex-start; gap: 2px; font-size: 0.8em; padding-top: 0.25em; }
 .margin .n { color: var(--mute); line-height: 1.8em; min-width: 1.4em; text-align: right; }
 .grow { display: grid; border-left: 2px solid transparent; padding-left: 0.5em; margin-left: calc(-0.5em - 2px); }
@@ -169,23 +170,22 @@ a.row { color: inherit; text-decoration: none; }
 .notes { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4em; padding-top: 0.3em; font-size: 0.75em; max-width: 30em; }
 .note { display: block; width: 100%; padding: 1px 4px 1px 10px; border-left: 1.5px solid var(--mute); border-radius: 0 3px 3px 0; color: var(--mute); }
 .note b { color: var(--ink); }
-.note.setup, .note.payoff { border-left-color: var(--acc); }
-.note.setup b, .note.payoff b { color: var(--acc); }
+/* The elements stay in the background: their notes show on the beat under
+   the pointer or being written, and on the element lit from the panel. */
+.note { opacity: 0; transition: opacity 0.15s; }
+.beat:hover .note, .beat:focus-within .note, .note.focused { opacity: 1; }
 .note .relation { display: block; }
 .note.warns { border-left-style: dashed; }
-.note.warns .relation { color: var(--acc); }
+.note.warns .relation { font-style: italic; }
 .note:hover, .note.focused { background: var(--acc-soft); }
 .script .btn.add { display: inline-block; margin: 0 0 0 4em; font-size: 0.8em; }
 @container script (min-width: 1900px) {
+  .act { padding-left: 0; }
   .pages { overflow-x: auto; overflow-y: hidden; font-size: clamp(15px, calc(100cqi / 128), 21px); column-width: 60em; column-gap: 2.5em; column-rule: 1px solid var(--line); column-fill: auto; padding: 1.2em 1.5em; }
 }
 
 /* The footer */
 .footer { padding: 8px var(--pad); border-top: 1px solid var(--line); color: var(--mute); white-space: nowrap; overflow: hidden; overflow: clip; text-overflow: ellipsis; }
-.footer .warns { color: var(--acc); }
-.footer .warning { display: inline; }
-.footer .warning b { color: var(--ink); }
-.footer .warning:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* The panel, in its column or a popup */
 .panel section + section, .popup section + section { margin-top: 20px; }
@@ -225,6 +225,8 @@ a.row { color: inherit; text-decoration: none; }
   .screen > .parenthetical { padding-left: 8ch; }
   .screen > .dialogue { padding-left: 4ch; }
   .notes { grid-column: 2; padding-top: 0.4em; }
+  .note { display: none; }
+  .beat:focus-within .note, .note.focused { display: block; }
   .act-head { margin-left: calc(3.25em + 6px); }
   .slug .grip { width: 3.25em; }
   .script .btn.add { margin-left: 3.25em; }

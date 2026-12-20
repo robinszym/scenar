@@ -63,7 +63,7 @@ pub fn Frieze() -> impl IntoView {
     let total = move || band.with(|b| b.iter().map(|a| weight(a.id)).sum::<f64>()).max(LEAST_WEIGHT);
     view! {
         <div class="frieze">
-            <div class="frieze-inner" style=move || format!("--weight: {}", total())>
+            <div class="frieze-inner">
                 <div class="band">{move || band.get().into_iter().map(|b| block(st, b, weight)).collect_view()}</div>
                 <Arcs weight=weight total=total/>
             </div>

@@ -33,7 +33,7 @@ pub fn Panel() -> impl IntoView {
                 <Elements/>
             </section>
             <section>
-                <h3 class="heading">"Warnings"</h3>
+                <h3 class="heading">"À revoir"</h3>
                 <Warnings/>
             </section>
         }
@@ -108,7 +108,7 @@ fn Warnings() -> impl IntoView {
                 .collect::<Vec<_>>()
         });
         if rows.is_empty() {
-            return view! { <p class="empty">"Aucun warning."</p> }.into_any();
+            return view! { <p class="empty">"Rien à revoir."</p> }.into_any();
         }
         rows.into_iter()
             .map(|(name, key, rule, beat)| {

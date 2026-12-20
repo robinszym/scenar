@@ -71,8 +71,11 @@ pub fn App() -> impl IntoView {
             <header class="topbar">
                 <button class="btn" on:click=move |ev| st.toggle_popup(Popup::Timeline, &ev)>"☰"</button>
                 <span class="logo">"Scenar"</span>
-                <button class="btn" class:warns=move || { warnings() > 0 } on:click=move |ev| st.toggle_popup(Popup::Panel, &ev)>
-                    {move || format!("⚠ {}", warnings())}
+                <button class="btn" title="Le panneau" on:click=move |ev| st.toggle_popup(Popup::Panel, &ev)>
+                    {move || match warnings() {
+                        0 => "Panneau".to_string(),
+                        n => format!("Panneau · {n}"),
+                    }}
                 </button>
             </header>
             <nav class="side">
