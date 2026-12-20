@@ -94,6 +94,15 @@ pub fn set_name(name: &str) {
 
 /// Whether a Fountain import makes each paragraph a beat, rather than
 /// each scene.
+/// Whether the column `which` ("side" or "panel") is folded.
+pub fn folded(which: &str) -> bool {
+    get(&format!("scenar.fold-{which}")).as_deref() == Some("1")
+}
+
+pub fn set_folded(which: &str, on: bool) {
+    set(&format!("scenar.fold-{which}"), if on { "1" } else { "0" });
+}
+
 pub fn per_paragraph() -> bool {
     get(PER_PARAGRAPH_KEY).as_deref() == Some("1")
 }

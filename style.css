@@ -68,6 +68,16 @@ input:focus, textarea:focus { outline: none; }
 .script { grid-area: script; }
 .footer { grid-area: footer; }
 .panel { display: none; }
+/* Folding a side column leaves a strip with the button that unfolds it. */
+.side, .panel { position: relative; }
+.fold { position: absolute; top: 6px; right: 6px; z-index: 2; width: 1.6em; height: 1.6em; border: 0; border-radius: 3px; background: none; color: var(--mute); cursor: pointer; font: inherit; line-height: 1; }
+.fold:hover { background: var(--tint); color: var(--ink); }
+.panel > .fold { right: auto; left: 6px; }
+.app.fold-side { --side-w: 2.2em; }
+.app.fold-side .side { padding: 0; overflow: hidden; }
+.app.fold-side .side > :not(.fold) { display: none; }
+.app.fold-panel .panel { padding: 0; overflow: hidden; }
+.app.fold-panel .panel > :not(.fold) { display: none; }
 
 /* The timeline */
 .logo { color: var(--acc); font-size: 1.35em; }
@@ -235,6 +245,7 @@ a.row { color: inherit; text-decoration: none; }
 /* A wide screen: the panel takes a column of its own, and the footer,
    which only summed it up, goes. */
 @media (min-width: 1400px) {
+  .app.fold-panel { grid-template-columns: var(--side-w) minmax(0, 1fr) 2.2em; }
   .app { grid-template-columns: var(--side-w) minmax(0, 1fr) clamp(300px, 18vw, 900px); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "side frieze panel" "side script panel"; }
   .panel { grid-area: panel; display: block; overflow: auto; padding: 28px 24px; background: var(--side); border-left: 1px solid var(--line); }
   .footer { display: none; }

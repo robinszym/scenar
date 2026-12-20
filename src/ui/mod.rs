@@ -66,8 +66,16 @@ pub fn App() -> impl IntoView {
         });
     };
     let warnings = move || st.analysis.with(|a| a.warnings.len());
+    // Each side column folds to a strip, and stays so in this browser.
+    let (side_folded, panel_folded) = (RwSignal::new(storage::folded("side")), RwSignal::new(storage::folded("panel")));
+    let fold = move |which: &'static str, s: RwSignal<bool>| {
+        move |_| {
+            s.update(|f| *f = !*f);
+            storage::set_folded(which, s.get_untracked());
+        }
+    };
     view! {
-        <div class="app">
+        <div class="app" class:fold-side=side_folded class:fold-panel=panel_folded>
             <header class="topbar">
                 <button class="btn" on:click=move |ev| st.toggle_popup(Popup::Timeline, &ev)>"☰"</button>
                 <span class="logo">"Scenar"</span>
@@ -79,6 +87,8 @@ pub fn App() -> impl IntoView {
                 </button>
             </header>
             <nav class="side">
+                <button class="fold" title=move || if side_folded.get() { "Déplier" } else { "Replier" }
+                    on:click=fold("side", side_folded)>{move || if side_folded.get() { "›" } else { "‹" }}</button>
                 <div class="logo">"Scenar"</div>
                 <div class="side-tabs">
                     // Insérer is no tab here: its tools stay in view below.
@@ -104,6 +114,8 @@ pub fn App() -> impl IntoView {
             <frieze::Frieze/>
             <script::Script/>
             <aside class="panel">
+                <button class="fold" title=move || if panel_folded.get() { "Déplier" } else { "Replier" }
+                    on:click=fold("panel", panel_folded)>{move || if panel_folded.get() { "‹" } else { "›" }}</button>
                 <panel::Panel/>
             </aside>
             <footer::Footer/>
