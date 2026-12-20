@@ -14,6 +14,7 @@ const THEME_KEY: &str = "scenar.theme";
 const LINKS_KEY: &str = "scenar.links";
 const NAME_KEY: &str = "scenar.name";
 const COLOR_KEY: &str = "scenar.color";
+const PER_PARAGRAPH_KEY: &str = "scenar.per-paragraph";
 
 /// The colours a reader's cursor may take: distinct, and none the red of
 /// warnings.
@@ -89,6 +90,16 @@ pub fn name() -> String {
 
 pub fn set_name(name: &str) {
     set(NAME_KEY, name);
+}
+
+/// Whether a Fountain import makes each paragraph a beat, rather than
+/// each scene.
+pub fn per_paragraph() -> bool {
+    get(PER_PARAGRAPH_KEY).as_deref() == Some("1")
+}
+
+pub fn set_per_paragraph(on: bool) {
+    set(PER_PARAGRAPH_KEY, if on { "1" } else { "0" });
 }
 
 /// The colour of this browser's cursor, drawn once.

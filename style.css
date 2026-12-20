@@ -96,6 +96,7 @@ a.row { color: inherit; text-decoration: none; }
 .kept .name { width: 100%; font-size: 0.85em; }
 .kept .name::placeholder { color: var(--mute); font-style: italic; }
 .actions { margin-bottom: 12px; }
+.option { display: block; margin-bottom: 12px; font-size: 0.85em; color: var(--mute); cursor: pointer; }
 
 /* The frieze: one band, partitioned into acts, scenes and beats, whose
    widths the page sets in proportion; separators are inset shadows, so that

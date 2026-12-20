@@ -50,7 +50,7 @@ Scenar importe le format Fountain (fountain.io), qu'il lit ainsi :
 - La page de titre (`Title: …` en tête, suivie d'une ligne vide) donne le titre.
 - `# Nom de l'acte` commence un acte.
 - Une ligne d'en-tête de scène commence une scène : `INT.`, `EXT.`, `EST.` ou `I/E`, ou toute ligne commençant par un `.` (`.LE RÊVE`).
-- **Chaque autre paragraphe, séparé par une ligne vide, devient un beat**, gardé tel quel. Un nom de personnage et sa réplique, écrits sans ligne vide entre eux, forment donc un seul beat.
+- Les paragraphes d'une scène (séparés par une ligne vide) forment **un seul beat** par défaut, gardé tel quel. Avec l'option « Importer un beat par paragraphe » de l'onglet Fichier, **chaque paragraphe devient un beat** : un nom de personnage et sa réplique, écrits sans ligne vide entre eux, en forment alors un.
 - Les notes `/* … */` et les sauts de page `===` sont ignorés.
 
 Attention : en Fountain, une ligne qui *commence* par `@` ou `!` force un personnage ou une action. Pour Scenar, ces signes déclarent ou paient un élément. Ne commence donc pas une ligne par `@` ou `!` sauf si tu veux vraiment déclarer ou payer, et place les éléments dans la phrase : « Elle sort un @sifflet doré ».

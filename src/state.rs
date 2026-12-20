@@ -566,7 +566,7 @@ impl State {
     /// `.fountain` screenplay: on a link, for everyone on it.
     pub fn replace(&self, name: &str, text: &str) {
         let read = if name.to_lowercase().ends_with(".fountain") {
-            Ok(Story::from_fountain(text))
+            Ok(Story::from_fountain(text, storage::per_paragraph()))
         } else {
             Story::from_json(text)
         };

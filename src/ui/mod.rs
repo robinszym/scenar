@@ -156,6 +156,11 @@ fn File() -> impl IntoView {
                     {move || if st.dark.get() { "☀" } else { "☾" }}
                 </button>
             </div>
+            <label class="option" title="À l'import d'un .fountain">
+                <input type="checkbox" prop:checked=storage::per_paragraph()
+                    on:change=move |ev| storage::set_per_paragraph(event_target_checked(&ev))/>
+                " Importer un beat par paragraphe (sinon un par scène)"
+            </label>
             <div class="toolset"><tools::Export/></div>
         </section>
     }

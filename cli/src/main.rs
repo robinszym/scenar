@@ -112,7 +112,7 @@ fn new(server: &str, file: Option<&str>) -> Result<String, String> {
         None => Story::blank(),
         Some(file) => {
             let text = std::fs::read_to_string(file).map_err(|e| format!("{file} : {e}"))?;
-            if file.ends_with(".json") { Story::from_json(&text)? } else { Story::from_fountain(&text) }
+            if file.ends_with(".json") { Story::from_json(&text)? } else { Story::from_fountain(&text, false) }
         }
     };
     let sent = std::env::temp_dir().join(format!("scenar-{}.update", std::process::id()));

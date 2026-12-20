@@ -143,7 +143,7 @@ fn Beat(id: u64) -> impl IntoView {
     // A dialogue, a transition or a centered line shows as a screenplay sets
     // it, and as the plain text it is while it is being written.
     let editing = RwSignal::new(false);
-    let page = move || !editing.get() && !fountain::layout(&text.get()).is_empty();
+    let page = move || !editing.get() && fountain::elements(&text.get()).iter().any(|(class, _)| !class.is_empty());
     let notes = Memo::new(move |_| st.notes(id));
     // What the mirrors mark: the lit occurrences and the passages commented.
     let marks = move || {

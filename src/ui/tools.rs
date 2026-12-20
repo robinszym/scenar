@@ -257,8 +257,9 @@ pub fn Cast() -> impl IntoView {
             st.live.with(|l| {
                 let mut out: Vec<(String, usize, Vec<u64>)> = Vec::new();
                 for n in l.iter().filter(|n| n.level == Level::Beat) {
-                    let Some(name) = s.find(n.id).and_then(|b| fountain::character(&b.text)) else { continue };
+                    let names = s.find(n.id).map(|b| fountain::characters(&b.text)).unwrap_or_default();
                     let scene = n.parent.unwrap_or_default();
+                    for name in names {
                     match out.iter_mut().find(|c| c.0 == name) {
                         Some(c) => {
                             c.1 += 1;
@@ -267,6 +268,7 @@ pub fn Cast() -> impl IntoView {
                             }
                         }
                         None => out.push((name, 1, vec![scene])),
+                    }
                     }
                 }
                 out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
