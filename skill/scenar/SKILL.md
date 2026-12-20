@@ -1,11 +1,13 @@
 ---
 name: scenar
-description: Ouvre Scenar (scenar.cheapmo.ch), l'éditeur de scénario collaboratif qui vérifie les setups et payoffs comme un compilateur, et écrit le scénario avec l'utilisateur, en direct dans le même document. À utiliser dès qu'on parle de Scenar, qu'on veut écrire, relire ou réécrire un scénario, une scène ou un beat à plusieurs, ouvrir ou importer un .fountain, vérifier que chaque élément déclaré (@nom) est payé (!nom), ou travailler sur un lien partagé Scenar.
+description: Écrit un scénario avec l'utilisateur dans Scenar (scenar.cheapmo.ch), l'éditeur de scénario collaboratif, en direct dans le même document. À utiliser dès qu'on parle de Scenar, qu'on veut écrire, relire ou réécrire un scénario, une scène ou des dialogues à plusieurs, ouvrir ou importer un .fountain, ou travailler sur un lien partagé Scenar.
 ---
 
 # Scenar
 
-Scenar est un éditeur de scénario. Un scénario y est un arbre : des **actes**, qui contiennent des **scènes**, qui contiennent des **beats** (un paragraphe d'action ou de dialogue). Scenar suit les **éléments** du récit (un objet, un personnage, une info) d'un beat à l'autre et signale ceux qui sont mal préparés ou jamais payés.
+Scenar est un éditeur de scénario. Un scénario y est un arbre : des **actes**, qui contiennent des **scènes**, qui contiennent des **beats** (le texte d'une scène, action et dialogues, ou un morceau de scène). En arrière-plan, Scenar suit aussi les **éléments** du récit qui reviennent (un objet, un personnage, une info), grâce à de petites marques dans le texte.
+
+Ton travail est d'abord d'écrire un bon scénario avec l'utilisateur. Les marques d'éléments sont un outil discret : tu les poses toi-même, en relisant, sans en faire le sujet de la conversation.
 
 ## D'abord : ouvrir le scénario partagé
 
@@ -29,23 +31,17 @@ Sans aucun moyen de lancer de commande (ChatGPT, un chat sans outils), écris di
 
 **Hors ligne, ou si l'utilisateur veut garder le scénario sur sa machine** (Claude Code sur macOS) : `sh <skill>/scripts/start.sh` lance Scenar en local et affiche son adresse (`http://localhost:8093`) ; utilise-la à la place de https://scenar.cheapmo.ch. Les scénarios y sont gardés dans `~/.scenar/stories`, et seul cet ordinateur y a accès.
 
-## La syntaxe des éléments
+## Les éléments : une passe que tu fais toi-même
 
-Dans le texte d'un beat :
+Écris d'abord, naturellement, sans marques. Puis, après chaque passage écrit ou modifié (et une fois sur l'ensemble quand tu découvres un scénario), relis le texte et repère les **éléments réutilisés** : un objet, une info, un détail ou un personnage qui apparaît une fois et qui compte de nouveau plus loin. Pour chacun :
 
-- `@pistolet` **déclare** l'élément : c'est son setup. On peut lui donner des alias : `@pistolet(flingue, arme)`.
-- `!pistolet` le **paie** : c'est son payoff, sous son nom ou un alias (`!flingue`).
-- Toute autre apparition du nom ou d'un alias, en mot entier, est une **mention**. La casse ne compte pas, les accents si.
-- Un nom est fait de lettres et de chiffres, avec des mots reliés par `-` ou `_` : `@boîte-noire`. Les pluriels ne sont pas devinés : un pluriel est un alias (`@poing(poings)`).
+- à sa première apparition qui compte, ajoute `@` devant le nom : « Elle sort un @sifflet doré ». Si l'élément revient sous d'autres mots, donne-les entre parenthèses : `@sifflet(appeau)`. Un pluriel est un autre mot : `@poing(poings)` ;
+- là où il sert vraiment (il résout, révèle ou retourne quelque chose), mets `!` : « Elle souffle dans le !sifflet » ;
+- ses autres apparitions restent telles quelles : Scenar les reconnaît seul.
 
-Scenar lit les beats dans l'ordre du récit et signale quatre fautes :
+Un nom est fait de lettres et de chiffres, avec des mots reliés par `-` ou `_` (`@boîte-noire`). Ne marque que ce qui revient et compte pour l'histoire, pas chaque objet du décor : quelques éléments par acte suffisent. Ne pose jamais `@` deux fois pour le même élément, et n'écris pas `!` avant son `@`.
 
-1. **utilisé avant d'être déclaré** : un payoff ou une mention arrive avant le premier `@`.
-2. **payé sans avoir été déclaré** : un `!nom` n'a de `@nom` nulle part.
-3. **déclaré deux fois** : un deuxième `@nom` après le premier.
-4. **déclaré mais jamais payé** : un `@nom` qu'aucun `!nom` ne suit.
-
-Quand tu écris ou relis, vérifie ces quatre règles toi-même et liste les fautes trouvées, avec le beat concerné. Ne marque que ce qui compte pour l'intrigue : un élément déclaré est une promesse faite au spectateur, et il doit être tenu.
+En faisant cette passe, tu verras parfois un élément mis en avant qui ne resert jamais, ou un objet qui tombe du ciel au moment décisif. Si c'est clairement un oubli, corrige-le discrètement (une ligne plus tôt qui le montre, ou une réutilisation plus loin) ou signale-le en une phrase à la fin, parmi tes autres remarques. N'en parle pas sinon : pas de liste de « setups » et de « payoffs », pas de vocabulaire technique avec l'utilisateur, sauf s'il le demande.
 
 ## Écrire un fichier à importer (.fountain)
 
@@ -57,7 +53,7 @@ Scenar importe le format Fountain (fountain.io), qu'il lit ainsi :
 - Les paragraphes d'une scène (séparés par une ligne vide) forment **un seul beat** par défaut, gardé tel quel. Avec l'option « Importer un beat par paragraphe » de l'onglet Fichier, **chaque paragraphe devient un beat** : un nom de personnage et sa réplique, écrits sans ligne vide entre eux, en forment alors un.
 - Les notes `/* … */` et les sauts de page `===` sont ignorés.
 
-Attention : en Fountain, une ligne qui *commence* par `@` ou `!` force un personnage ou une action. Pour Scenar, ces signes déclarent ou paient un élément. Ne commence donc pas une ligne par `@` ou `!` sauf si tu veux vraiment déclarer ou payer, et place les éléments dans la phrase : « Elle sort un @sifflet doré ».
+Attention : en Fountain, une ligne qui *commence* par `@` ou `!` force un personnage ou une action, alors que Scenar y lit une marque d'élément. Place donc les marques dans la phrase, jamais en début de ligne.
 
 Exemple :
 
@@ -68,7 +64,7 @@ Title: Le Phare
 
 EXT. QUAI - NUIT
 
-Léa descend du bateau. Une femme l'attend : @Anne(la voisine).
+Léa descend du bateau. Une femme l'attend, Anne, la voisine.
 
 Anne lui tend un @trousseau(clés).
 
@@ -82,7 +78,7 @@ ANNE
 Fais attention, là-haut.
 ```
 
-Ici `Anne` est déclarée mais jamais payée : signale-le, ou ajoute un beat qui la paie.
+Seul le trousseau, montré puis réutilisé, porte des marques.
 
 Rends le scénario dans un fichier `.fountain` (ou un bloc de code si tu ne peux pas créer de fichier). L'utilisateur l'importe dans Scenar avec **Fichier → Importer**.
 
