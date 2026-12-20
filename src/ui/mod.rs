@@ -7,6 +7,7 @@
 //! and the panel opening over it; from a desktop on, the timeline beside
 //! it; on an ultra-wide screen, the script in pages and the panel too.
 
+mod comments;
 mod field;
 mod footer;
 mod frieze;
@@ -14,13 +15,14 @@ mod panel;
 mod popup;
 mod script;
 mod timeline;
+mod tools;
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use scenar::shared::Field;
 
-use crate::state::{Popup, State};
+use crate::state::{Anchor, Popup, State, Tab};
 use crate::storage;
 
 /// The `⋯` button that opens the actions of the block `id`.
@@ -50,13 +52,15 @@ pub fn App() -> impl IntoView {
         if ev.key() == "Escape" {
             st.close_popup();
         }
+        tools::on_key(st, &ev);
     });
     let picker = NodeRef::<leptos::html::Input>::new();
+    provide_context(Picker(picker));
     let import = move |_| {
         let Some(input) = picker.get() else { return };
         spawn_local(async move {
-            if let Some(text) = storage::picked_text(&input).await {
-                st.replace(&text);
+            if let Some((name, text)) = storage::picked_text(&input).await {
+                st.replace(&name, &text);
             }
             input.set_value("");
         });
@@ -73,25 +77,26 @@ pub fn App() -> impl IntoView {
             </header>
             <nav class="side">
                 <div class="logo">"Scenar"</div>
-                {field::line(st, Field::StoryTitle, "title story-title", "Titre du scénario")}
-                <timeline::Timeline/>
-                <div class="actions">
-                    <button class="btn" on:click=move |_| st.reset()>"Nouveau"</button>
-                    <button class="btn" on:click=move |_| {
-                        if let Some(p) = picker.get() {
-                            p.click();
-                        }
-                    }>"Importer"</button>
-                    <button class="btn" on:click=move |_| {
-                        if st.story.with_untracked(storage::export).is_err() {
-                            storage::alert("L'export a échoué.");
-                        }
-                    }>"Exporter"</button>
-                    <button class="btn" title="Clair / sombre" on:click=move |_| st.dark.update(|d| *d = !*d)>
-                        {move || if st.dark.get() { "☀" } else { "☾" }}
-                    </button>
+                <div class="side-tabs">
+                    // Insérer is no tab here: its tools stay in view below.
+                    {Tab::ALL
+                        .into_iter()
+                        .filter(|&tab| tab != Tab::Insert)
+                        .map(|tab| {
+                            view! {
+                                <button class="row link" class:sel=move || st.tab.get() == tab
+                                    on:click=move |ev| st.show_tab(tab, beside(&ev))>
+                                    <span class="label">{tab.name()}</span>
+                                </button>
+                            }
+                        })
+                        .collect_view()}
                 </div>
-                <input class="hidden" type="file" accept=".json,application/json" node_ref=picker on:change=import/>
+                <section class="side-insert">
+                    <h3 class="heading">"Insérer"</h3>
+                    <div class="toolset"><tools::Insert/></div>
+                </section>
+                <input class="hidden" type="file" accept=".json,application/json,.fountain" node_ref=picker on:change=import/>
             </nav>
             <frieze::Frieze/>
             <script::Script/>
@@ -101,5 +106,57 @@ pub fn App() -> impl IntoView {
             <footer::Footer/>
         </div>
         <popup::Popups/>
+    }
+}
+
+/// Where a popup opened from the side column goes: beside it, level with
+/// what was clicked, rather than over the column.
+fn beside(ev: &web_sys::Event) -> Anchor {
+    let a = Anchor::of(ev);
+    Anchor { left: a.right + 8.0, right: a.right + 8.0, top: a.top, bottom: a.top }
+}
+
+/// The file input that [Importer] opens, mounted with the page so that it
+/// outlives the tab that clicked it.
+#[derive(Clone, Copy)]
+struct Picker(NodeRef<leptos::html::Input>);
+
+/// The Fichier tab: the title, where the story is kept, the links this
+/// browser opened, and what makes, reads and writes files.
+#[component]
+fn File() -> impl IntoView {
+    let st = expect_context::<State>();
+    let Picker(picker) = expect_context::<Picker>();
+    let archived = move || st.story.with(|s| s.archived().len());
+    view! {
+        <section>
+            <h3 class="heading">"Scénario"</h3>
+            {field::line(st, Field::StoryTitle, "title story-title", "Titre du scénario")}
+            {timeline::kept(st)}
+            {timeline::links(st)}
+        </section>
+        <section>
+            <h3 class="heading">"Fichier"</h3>
+            <div class="actions">
+                <button class="btn" on:click=move |_| st.reset()>"Nouveau"</button>
+                <button class="btn" on:click=move |_| {
+                    if let Some(p) = picker.get() {
+                        p.click();
+                    }
+                }>"Importer"</button>
+                <button class="btn" on:click=move |_| {
+                    if st.story.with_untracked(storage::export).is_err() {
+                        storage::alert("L'export a échoué.");
+                    }
+                }>"Exporter"</button>
+                <button class="btn" on:click=move |ev| st.toggle_popup(Popup::Bin, &ev)>
+                    {move || format!("Bin · {}", archived())}
+                </button>
+                <button class="btn" title="Clair / sombre" on:click=move |_| st.dark.update(|d| *d = !*d)>
+                    {move || if st.dark.get() { "☀" } else { "☾" }}
+                </button>
+            </div>
+            <div class="toolset"><tools::Export/></div>
+        </section>
     }
 }

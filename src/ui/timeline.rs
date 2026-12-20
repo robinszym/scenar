@@ -1,7 +1,7 @@
-//! The timeline: the acts as headings, their scenes as places to go, the
-//! bin of archived blocks, then where the story is kept: the button that
-//! shares the draft, or who is on the link; and the links this browser
-//! opened. It never changes shape as one reads.
+//! The timeline: the acts as headings, their scenes as places to go. It
+//! never changes shape as one reads. Also where the story is kept, the
+//! button that shares the draft or who is on the link, and the links this
+//! browser opened, which the Fichier tab shows.
 
 use leptos::prelude::*;
 use scenar::model::{Level, Live};
@@ -9,7 +9,7 @@ use scenar::model::{Level, Live};
 use super::more;
 use crate::dnd;
 use crate::link::{self, Sync};
-use crate::state::{Popup, State};
+use crate::state::State;
 use crate::storage;
 
 #[component]
@@ -24,23 +24,17 @@ pub fn Timeline() -> impl IntoView {
             st.reveal(act);
         }
     };
-    let archived = move || st.story.with(|s| s.archived().len());
     view! {
         <div class="tree">{rows}</div>
         <div class="tree-actions">
             <button class="btn" on:click=add_act>"+ acte"</button>
-            <button class="btn" on:click=move |ev| st.toggle_popup(Popup::Bin, &ev)>
-                {move || format!("Bin · {}", archived())}
-            </button>
         </div>
-        {kept(st)}
-        {links(st)}
     }
 }
 
 /// Where the story is kept: on the draft, the button that shares it; on a
 /// link, who is there and how it stands with the server.
-fn kept(st: State) -> impl IntoView {
+pub fn kept(st: State) -> impl IntoView {
     if st.link.is_none() {
         return view! {
             <div class="kept">
@@ -87,7 +81,7 @@ fn kept(st: State) -> impl IntoView {
 }
 
 /// The links this browser opened.
-fn links(st: State) -> impl IntoView {
+pub fn links(st: State) -> impl IntoView {
     let links = storage::links();
     (!links.is_empty()).then(|| {
         let rows = links

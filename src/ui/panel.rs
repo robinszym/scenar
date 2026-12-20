@@ -1,9 +1,11 @@
-//! The panel: every element with where it occurs, then every warning. A
-//! column of its own on an ultra-wide screen, a popup elsewhere.
+//! The panel, in tabs: every element with where it occurs, then every
+//! warning; then the writing tools and the readers' notes. A column of its own on a wide screen, a
+//! popup elsewhere.
 
 use leptos::prelude::*;
 
-use crate::state::State;
+use super::tools;
+use crate::state::{State, Tab};
 
 /// Goes to the beat `beat` of the engine's numbering.
 fn open(st: State, beat: usize) {
@@ -14,15 +16,37 @@ fn open(st: State, beat: usize) {
 
 #[component]
 pub fn Panel() -> impl IntoView {
+    let st = expect_context::<State>();
+    let tabs = Tab::ALL
+        .map(|tab| {
+            view! {
+                <button class="tab" class:on=move || st.tab.get() == tab on:click=move |_| st.tab.set(tab)>
+                    {tab.name()}
+                </button>
+            }
+        })
+        .collect_view();
+    let body = move || match st.tab.get() {
+        Tab::Elements => view! {
+            <section>
+                <h3 class="heading">"Éléments"</h3>
+                <Elements/>
+            </section>
+            <section>
+                <h3 class="heading">"Warnings"</h3>
+                <Warnings/>
+            </section>
+        }
+        .into_any(),
+        Tab::Insert => view! { <section class="toolset"><tools::Insert/></section> }.into_any(),
+        Tab::Cast => view! { <section class="toolset"><tools::Cast/></section> }.into_any(),
+        Tab::Length => view! { <section class="toolset"><tools::Length/></section> }.into_any(),
+        Tab::Reviews => view! { <section class="toolset"><super::comments::Comments/></section> }.into_any(),
+        Tab::File => view! { <super::File/> }.into_any(),
+    };
     view! {
-        <section>
-            <h3 class="heading">"Éléments"</h3>
-            <Elements/>
-        </section>
-        <section>
-            <h3 class="heading">"Warnings"</h3>
-            <Warnings/>
-        </section>
+        <nav class="tabs">{tabs}</nav>
+        {body}
     }
 }
 

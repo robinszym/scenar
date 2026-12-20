@@ -95,7 +95,7 @@ a.row { color: inherit; text-decoration: none; }
 .kept .who + .who::before { content: ", "; color: var(--mute); }
 .kept .name { width: 100%; font-size: 0.85em; }
 .kept .name::placeholder { color: var(--mute); font-style: italic; }
-.actions { margin-top: auto; padding-top: 24px; }
+.actions { margin-bottom: 12px; }
 
 /* The frieze: one band, partitioned into acts, scenes and beats, whose
    widths the page sets in proportion; separators are inset shadows, so that
@@ -133,8 +133,8 @@ a.row { color: inherit; text-decoration: none; }
 .pages > .act:first-child > .act-head { margin-top: 0; }
 .act-head .title { flex: 1; min-width: 0; color: var(--acc); text-transform: uppercase; letter-spacing: 0.12em; }
 .scene { margin-bottom: 1.2em; }
-.slug { display: flex; align-items: center; gap: 0.6em; margin: 0 0 0.9em 3.75em; font-size: 0.8em; font-weight: 700; break-after: avoid; }
-.slug .grip { color: var(--mute); font-weight: 400; }
+.slug { display: flex; align-items: center; gap: 1em; margin: 1.2em 0 0.9em; font-weight: 700; break-after: avoid; }
+.slug .grip { flex: none; width: 3.75em; font-size: 0.8em; text-align: right; color: var(--mute); font-weight: 400; }
 .slug .title { flex: 1; min-width: 0; font-weight: 700; text-transform: uppercase; }
 .beat { display: grid; grid-template-columns: 3em minmax(0, 64ch) minmax(14em, 1fr); gap: 0 1em; padding: 0.2em 0; margin-bottom: 0.8em; border-radius: 3px; break-inside: avoid; }
 .margin { display: flex; justify-content: flex-end; align-items: flex-start; gap: 2px; font-size: 0.8em; padding-top: 0.25em; }
@@ -151,6 +151,19 @@ a.row { color: inherit; text-decoration: none; }
 .caret:hover::after { visibility: visible; }
 .grow > textarea, .grow > .mirror { grid-area: 1 / 1 / 2 / 2; font: 1em/1.75 var(--type); overflow-wrap: anywhere; padding: 0; margin: 0; }
 .grow > textarea { resize: none; overflow: hidden; }
+/* A beat set as a screenplay (Courier, ten characters to the inch): the
+   text field stays on top, unseen, so a click lands in it and shows the
+   plain text to write. */
+.grow > .screen { grid-area: 1 / 1 / 2 / 2; font: 1em/1.75 var(--type); overflow-wrap: anywhere; }
+.grow.page > .mirror { display: none; }
+.grow.page > textarea { z-index: 1; color: transparent; caret-color: transparent; }
+.screen > div { min-height: 1.75em; }
+.screen > .character { padding-left: 22ch; text-transform: uppercase; }
+.screen > .parenthetical { padding-left: 16ch; max-width: 41ch; }
+.screen > .dialogue { padding-left: 10ch; max-width: 45ch; }
+.screen > .transition { text-align: right; text-transform: uppercase; }
+.screen > .centered { text-align: center; }
+.screen mark { color: inherit; background: color-mix(in srgb, var(--acc) 30%, transparent); border-radius: 2px; }
 .grow > textarea::placeholder { color: var(--mute); font-style: italic; }
 .notes { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4em; padding-top: 0.3em; font-size: 0.75em; max-width: 30em; }
 .note { display: block; width: 100%; padding: 1px 4px 1px 10px; border-left: 1.5px solid var(--mute); border-radius: 0 3px 3px 0; color: var(--mute); }
@@ -207,9 +220,12 @@ a.row { color: inherit; text-decoration: none; }
   .arcs { display: none; }
   .pages { font-size: 16px; padding: 1em 0.9em 3em 0; }
   .beat { grid-template-columns: 2.6em minmax(0, 1fr); }
+  .screen > .character { padding-left: 12ch; }
+  .screen > .parenthetical { padding-left: 8ch; }
+  .screen > .dialogue { padding-left: 4ch; }
   .notes { grid-column: 2; padding-top: 0.4em; }
   .act-head { margin-left: calc(3.25em + 6px); }
-  .slug { margin-left: 3.25em; }
+  .slug .grip { width: 3.25em; }
   .script .btn.add { margin-left: 3.25em; }
 }
 
@@ -219,6 +235,7 @@ a.row { color: inherit; text-decoration: none; }
   .app { grid-template-columns: var(--side-w) minmax(0, 1fr) clamp(300px, 18vw, 900px); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "side frieze panel" "side script panel"; }
   .panel { grid-area: panel; display: block; overflow: auto; padding: 28px 24px; background: var(--side); border-left: 1px solid var(--line); }
   .footer { display: none; }
+  .panel > .tabs { display: none; }
 }
 
 /* An ultra-wide screen: the script in pages side by side, and the panel
@@ -227,3 +244,41 @@ a.row { color: inherit; text-decoration: none; }
   .panel { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 0 32px; }
   .panel section + section { margin-top: 0; }
 }
+
+/* The tabs of the panel, and the writing tools in them. */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 18px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.tabs .tab { color: var(--mute); font-size: 0.85em; letter-spacing: 0.08em; text-transform: uppercase; }
+.tabs .tab:hover { color: var(--acc); }
+.tabs .tab.on { color: var(--ink); border-bottom: 2px solid var(--acc); }
+kbd { font: inherit; font-size: 0.85em; color: var(--mute); text-transform: none; letter-spacing: 0; }
+.toolset .tool { display: flex; justify-content: space-between; align-items: baseline; gap: 1em; width: 100%; padding: 4px 0; text-align: left; }
+.toolset .tool:hover > span:first-child { color: var(--acc); }
+.toolset .tool > .mute { white-space: nowrap; }
+.toolset .mute { color: var(--mute); }
+.toolset p { margin: 0 0 6px; }
+.lengths { list-style: none; margin: 10px 0 0; padding: 0; }
+.len { display: grid; grid-template-columns: 3.5em minmax(0, 1fr) auto; gap: 0.6em; padding: 1px 0; }
+.len .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.len.act { margin-top: 8px; font-weight: 700; }
+.side-tabs { display: flex; flex-direction: column; margin-top: 18px; }
+.side-tabs .row { width: 100%; text-align: left; justify-content: space-between; }
+.side-insert { margin-top: 28px; }
+
+/* Comments, as in Google Docs. */
+.mirror mark.commented, .screen mark.commented { background: color-mix(in srgb, #f2c200 30%, transparent); border-bottom: 2px solid color-mix(in srgb, #f2c200 70%, transparent); border-radius: 0; }
+.mirror mark.commented.on, .screen mark.commented.on { background: color-mix(in srgb, #f2c200 60%, transparent); }
+.comment { width: 100%; box-sizing: border-box; padding: 8px 10px; font-family: var(--sans, system-ui, sans-serif); font-size: 1.05em; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.08); cursor: pointer; }
+.comment.on { border-color: #e0b400; box-shadow: 0 2px 8px rgba(0,0,0,.15); cursor: default; }
+.comment.done { opacity: .6; }
+.comment-head { display: flex; align-items: baseline; gap: 0.6em; }
+.comment-head b { margin-right: auto; }
+.comment-head .mute { font-size: 0.85em; color: var(--mute); }
+.comment q { display: block; margin: 4px 0; padding-left: 6px; border-left: 2px solid #e0b400; color: var(--mute); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comment q::before, .comment q::after { content: none; }
+.comment p { margin: 4px 0; white-space: pre-wrap; }
+.comment .reply { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.comment textarea { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 5px; font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 4px; resize: vertical; }
+.comment-actions { display: flex; align-items: baseline; gap: 1em; margin-top: 4px; }
+.toolset .comment { margin-bottom: 8px; }
+.comment-tabs { display: flex; gap: 1.2em; margin: 8px 0 10px; }
+.comment-tabs .sel { color: var(--acc); text-decoration: underline; }

@@ -16,10 +16,37 @@ pub enum Popup {
     /// The actions on a block.
     Menu(u64),
     Bin,
-    /// The elements and the warnings, where no panel shows them.
+    /// The panel, where no column shows it.
     Panel,
     /// The timeline, where no column shows it.
     Timeline,
+}
+
+/// The tabs of the panel.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tab {
+    /// The elements and the warnings.
+    Elements,
+    Insert,
+    Cast,
+    Length,
+    Reviews,
+    File,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 6] = [Tab::Elements, Tab::Insert, Tab::Cast, Tab::Length, Tab::Reviews, Tab::File];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tab::Elements => "Éléments",
+            Tab::Insert => "Insérer",
+            Tab::Cast => "Personnages",
+            Tab::Length => "Durée",
+            Tab::Reviews => "Commentaires",
+            Tab::File => "Fichier",
+        }
+    }
 }
 
 /// The box, in viewport pixels, of what opened a popup.
@@ -35,15 +62,13 @@ impl Anchor {
     /// The box of the element an event is handled on.
     pub fn of(ev: &web_sys::Event) -> Anchor {
         use wasm_bindgen::JsCast;
-        let rect = ev
-            .current_target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-            .map(|e| e.get_bounding_client_rect());
-        rect.map_or(Anchor { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, |r| Anchor {
-            left: r.left(),
-            top: r.top(),
-            right: r.right(),
-            bottom: r.bottom(),
+        Anchor::around(ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()).as_ref())
+    }
+
+    /// The box of `el`, or the top left corner of the window.
+    pub fn around(el: Option<&web_sys::Element>) -> Anchor {
+        el.map(|e| e.get_bounding_client_rect()).map_or(Anchor { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, |r| {
+            Anchor { left: r.left(), top: r.top(), right: r.right(), bottom: r.bottom() }
         })
     }
 }
@@ -89,6 +114,12 @@ pub struct State {
     /// The beat under the pointer, in the script or the frieze.
     pub pointed: RwSignal<Option<u64>>,
     pub popup: RwSignal<Option<(Popup, Anchor)>>,
+    /// The tab the panel shows.
+    pub tab: RwSignal<Tab>,
+    /// The passage a comment is being written on: its beat and bytes.
+    pub drafting: RwSignal<Option<(u64, usize, usize)>>,
+    /// The comment opened, its passage lit and its replies shown.
+    pub active: RwSignal<Option<u64>>,
     pub dark: RwSignal<bool>,
     /// The block being dragged, and where it would land.
     pub drag: RwSignal<Option<u64>>,
@@ -182,6 +213,9 @@ impl State {
             hovered,
             pointed: RwSignal::new(None),
             popup: RwSignal::new(None),
+            tab: RwSignal::new(Tab::Elements),
+            drafting: RwSignal::new(None),
+            active: RwSignal::new(None),
             dark,
             drag: RwSignal::new(None),
             drop: RwSignal::new(None),
@@ -320,6 +354,19 @@ impl State {
     pub fn toggle_popup(&self, popup: Popup, ev: &web_sys::Event) {
         let anchor = Anchor::of(ev);
         self.popup.update(|p| *p = if p.map(|(q, _)| q) == Some(popup) { None } else { Some((popup, anchor)) });
+    }
+
+    /// Shows the panel on `tab`: its column where there is one, else the
+    /// popup, opened from `from`.
+    pub fn show_tab(&self, tab: Tab, from: Anchor) {
+        self.tab.set(tab);
+        let column = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.query_selector(".panel").ok().flatten())
+            .is_some_and(|p| p.get_bounding_client_rect().width() > 0.0);
+        if !column {
+            self.popup.set(Some((Popup::Panel, from)));
+        }
     }
 
     pub fn close_popup(&self) {
@@ -515,10 +562,15 @@ impl State {
         }
     }
 
-    /// Replaces the story by one read from a file: on a link, for everyone
-    /// on it.
-    pub fn replace(&self, json: &str) {
-        match Story::from_json(json) {
+    /// Replaces the story by one read from a file, Scenar's JSON or a
+    /// `.fountain` screenplay: on a link, for everyone on it.
+    pub fn replace(&self, name: &str, text: &str) {
+        let read = if name.to_lowercase().ends_with(".fountain") {
+            Ok(Story::from_fountain(text))
+        } else {
+            Story::from_json(text)
+        };
+        match read {
             Ok(story) => {
                 let question = if self.link.is_some() {
                     format!("Remplacer le scénario de ce lien, pour tous ceux qui l'ont, par « {} » ?", story.title)

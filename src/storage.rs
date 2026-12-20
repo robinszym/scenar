@@ -134,14 +134,25 @@ pub fn set_dark(dark: bool) {
 
 /// Downloads the story as `<title>.scenar.json`.
 pub fn export(story: &Story) -> Result<(), JsValue> {
-    let parts = blob_parts(&story.to_json());
+    download(&story.to_json(), "application/json", &format!("{}.scenar.json", file_stem(&story.title)))
+}
+
+/// Downloads the story as a Fountain screenplay, `<title>.fountain`.
+pub fn export_fountain(story: &Story) -> Result<(), JsValue> {
+    let text = scenar::fountain::to_fountain(story);
+    download(&text, "text/plain", &format!("{}.fountain", file_stem(&story.title)))
+}
+
+/// Has the browser save `text` as the file `name`.
+fn download(text: &str, mime: &str, name: &str) -> Result<(), JsValue> {
+    let parts = blob_parts(text);
     let options = web_sys::BlobPropertyBag::new();
-    options.set_type("application/json");
+    options.set_type(mime);
     let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &options)?;
     let url = web_sys::Url::create_object_url_with_blob(&blob)?;
     let a: web_sys::HtmlAnchorElement = window().document().expect("a document").create_element("a")?.dyn_into()?;
     a.set_href(&url);
-    a.set_download(&format!("{}.scenar.json", file_stem(&story.title)));
+    a.set_download(name);
     a.click();
     web_sys::Url::revoke_object_url(&url)
 }
@@ -160,11 +171,11 @@ fn file_stem(title: &str) -> String {
     if stem.is_empty() { "scenario".into() } else { stem.join("-") }
 }
 
-/// The text of the file picked in `input`.
-pub async fn picked_text(input: &web_sys::HtmlInputElement) -> Option<String> {
+/// The name and text of the file picked in `input`.
+pub async fn picked_text(input: &web_sys::HtmlInputElement) -> Option<(String, String)> {
     let file = input.files()?.get(0)?;
     let text = wasm_bindgen_futures::JsFuture::from(file.text()).await.ok()?;
-    text.as_string()
+    Some((file.name(), text.as_string()?))
 }
 
 pub fn confirm(message: &str) -> bool {

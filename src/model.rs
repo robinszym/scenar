@@ -70,7 +70,7 @@ impl Node {
     /// level, so that it holds a beat to write in. Ids are drawn at random,
     /// below 2⁵³ so that JavaScript reads them exactly: blocks that several
     /// people add at once to a shared story must not share one.
-    fn fresh(level: Level) -> Node {
+    pub(crate) fn fresh(level: Level) -> Node {
         let id = fastrand::u64(1..1 << 53);
         let title = match level {
             Level::Act => "Nouvel acte",
@@ -87,6 +87,55 @@ pub struct Story {
     pub format: u32,
     pub title: String,
     pub acts: Vec<Node>,
+    /// The readers' notes, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviews: Vec<Review>,
+}
+
+/// A reader's comment on a passage of a beat, open until someone resolves
+/// it, or a reply to one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Review {
+    pub id: u64,
+    pub beat: u64,
+    /// The comment this one replies to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<u64>,
+    /// The passage commented, bytes of the beat's text; empty for a reply.
+    #[serde(default)]
+    pub from: usize,
+    #[serde(default)]
+    pub to: usize,
+    #[serde(default)]
+    pub author: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
+    /// When it was written, in milliseconds since the epoch.
+    #[serde(default)]
+    pub at: f64,
+}
+
+impl Review {
+    /// A comment on the bytes `from..to` of the beat `beat`.
+    pub fn new(beat: u64, from: usize, to: usize, author: &str, text: &str, at: f64) -> Review {
+        Review {
+            id: fastrand::u64(1..1 << 53),
+            beat,
+            reply_to: None,
+            from,
+            to,
+            author: author.into(),
+            text: text.into(),
+            done: false,
+            at,
+        }
+    }
+
+    /// A reply to `to`.
+    pub fn reply(to: &Review, author: &str, text: &str, at: f64) -> Review {
+        Review { reply_to: Some(to.id), from: 0, to: 0, ..Review::new(to.beat, 0, 0, author, text, at) }
+    }
 }
 
 /// Before or after a block, where a moved block lands.
@@ -111,7 +160,7 @@ pub struct Live {
 impl Story {
     /// One act holding one scene holding one empty beat.
     pub fn blank() -> Story {
-        let mut story = Story { format: FORMAT, title: "Sans titre".into(), acts: Vec::new() };
+        let mut story = Story { format: FORMAT, title: "Sans titre".into(), acts: Vec::new(), reviews: Vec::new() };
         story.add(None, None);
         story
     }
@@ -368,6 +417,7 @@ mod tests {
             format: FORMAT,
             title: "t".into(),
             acts: vec![node(1, vec![node(2, vec![beat(3), beat(4)]), node(5, vec![beat(6)])]), node(7, vec![])],
+            reviews: vec![],
         }
     }
 

@@ -4,6 +4,7 @@
 
 pub mod engine;
 pub mod example;
+pub mod fountain;
 pub mod model;
 pub mod rank;
 pub mod shared;

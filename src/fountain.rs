@@ -1,0 +1,348 @@
+//! Reading a Fountain screenplay (fountain.io) into a story: a `#` section
+//! starts an act, a scene heading a scene, and every other paragraph is a
+//! beat, kept as written. The title page gives the story its title; the
+//! boneyard (`/* … */`) and page breaks (`===`) are dropped.
+//!
+//! shortcut: a line forced with Fountain's `@` (character) or `!` (action)
+//! keeps its sign, which Scenar reads as a setup or a payoff; strip them if
+//! imported scripts use them often.
+
+use std::ops::Range;
+
+use crate::model::{FORMAT, Level, Node, Story};
+
+impl Story {
+    pub fn from_fountain(text: &str) -> Story {
+        let text = without_boneyard(&text.replace("\r\n", "\n").replace('\r', "\n"));
+        let mut lines = text.lines().peekable();
+
+        let mut title = Vec::new();
+        if lines.peek().is_some_and(|l| key(l).is_some()) {
+            let mut in_title = false;
+            while let Some(line) = lines.next_if(|l| !l.trim().is_empty()) {
+                match key(line) {
+                    Some((k, v)) => {
+                        in_title = k.eq_ignore_ascii_case("title");
+                        if in_title && !v.is_empty() {
+                            title.push(v);
+                        }
+                    }
+                    None if in_title => title.push(line.trim()),
+                    None => {}
+                }
+            }
+        }
+        let title = title.join(" ").replace(['*', '_'], "");
+
+        let mut acts: Vec<Node> = Vec::new();
+        let mut paragraph: Vec<&str> = Vec::new();
+        for line in lines.chain([""]) {
+            if !line.trim().is_empty() {
+                paragraph.push(line);
+                continue;
+            }
+            if paragraph.is_empty() {
+                continue;
+            }
+            let first = paragraph[0].trim();
+            if let Some(name) = first.strip_prefix('#').filter(|r| !r.starts_with('#')) {
+                acts.push(node(name.trim(), ""));
+                paragraph.drain(..1);
+            } else if let Some(name) = scene_heading(first) {
+                if acts.is_empty() {
+                    acts.push(node("Nouvel acte", ""));
+                }
+                acts.last_mut().unwrap().children.push(node(&name, ""));
+                paragraph.drain(..1);
+            }
+            paragraph.retain(|l| !(l.trim().len() >= 3 && l.trim().chars().all(|c| c == '=')));
+            if !paragraph.is_empty() {
+                let beat = node("", &paragraph.join("\n"));
+                scene(&mut acts).children.push(beat);
+            }
+            paragraph.clear();
+        }
+
+        // Every act holds a scene and every scene a beat, as a new block does.
+        for act in &mut acts {
+            if act.children.is_empty() {
+                act.children.push(Node::fresh(Level::Scene));
+            }
+            for scene in &mut act.children {
+                if scene.children.is_empty() {
+                    scene.children.push(Node::fresh(Level::Beat));
+                }
+            }
+        }
+        let mut story = if acts.is_empty() {
+            Story::blank()
+        } else {
+            Story { format: FORMAT, title: String::new(), acts, reviews: Vec::new() }
+        };
+        story.title = if title.is_empty() { "Sans titre".into() } else { title };
+        story
+    }
+}
+
+fn node(title: &str, text: &str) -> Node {
+    Node { id: fastrand::u64(1..1 << 53), title: title.into(), text: text.into(), archived: false, children: vec![] }
+}
+
+/// The scene beats go to: the last one, made first if there is none.
+fn scene(acts: &mut Vec<Node>) -> &mut Node {
+    if acts.is_empty() {
+        acts.push(node("Nouvel acte", ""));
+    }
+    let act = acts.last_mut().unwrap();
+    if act.children.is_empty() {
+        act.children.push(node("Nouvelle scène", ""));
+    }
+    act.children.last_mut().unwrap()
+}
+
+/// A title-page line `Key: value`, as its key and value.
+fn key(line: &str) -> Option<(&str, &str)> {
+    let (k, v) = line.split_once(':')?;
+    let ok = !line.starts_with(char::is_whitespace)
+        && !k.trim().is_empty()
+        && k.chars().all(|c| c.is_alphabetic() || c == ' ');
+    ok.then(|| (k.trim(), v.trim()))
+}
+
+/// The heading of a scene, without its scene number: `INT. MAISON - NUIT`,
+/// or any line forced with a leading `.`.
+fn scene_heading(line: &str) -> Option<String> {
+    let forced = line.strip_prefix('.').filter(|r| !r.starts_with('.') && !r.trim().is_empty());
+    let heading = match forced {
+        Some(rest) => rest.trim(),
+        None => {
+            let upper = line.to_uppercase();
+            let standard = ["INT", "EXT", "EST", "I/E"]
+                .iter()
+                .any(|p| upper.strip_prefix(p).is_some_and(|r| r.starts_with(['.', ' ', '/'])));
+            if !standard {
+                return None;
+            }
+            line
+        }
+    };
+    let numbered = heading.strip_suffix('#').and_then(|h| h.rfind('#').map(|i| h[..i].trim_end()));
+    Some(numbered.unwrap_or(heading).to_string())
+}
+
+fn without_boneyard(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("/*") {
+        out.push_str(&rest[..start]);
+        rest = rest[start..].find("*/").map_or("", |end| &rest[start + end + 2..]);
+    }
+    out + rest
+}
+
+/// How a beat is laid out, read as Fountain: `"dialogue"` for a character
+/// in capitals over their lines, `"transition"` for `CUT TO:` or `COUPE SUR :`,
+/// `"centered"` for `>text<`, `""` for action.
+pub fn layout(text: &str) -> &'static str {
+    let text = text.trim();
+    let caps = |s: &str| s.chars().any(char::is_alphabetic) && !s.chars().any(char::is_lowercase);
+    if text.starts_with('>') {
+        return if text.ends_with('<') { "centered" } else { "transition" };
+    }
+    let Some((first, _)) = text.split_once('\n') else {
+        return if caps(text) && text.ends_with(':') { "transition" } else { "" };
+    };
+    let name = first.trim().trim_start_matches('@').split('(').next().unwrap_or("");
+    if caps(name) && scene_heading(first.trim()).is_none() { "dialogue" } else { "" }
+}
+
+/// The lines of a beat as a screenplay sets them: each line's element
+/// (`"character"`, `"parenthetical"`, `"dialogue"`, `"transition"`,
+/// `"centered"` or `""` for action) and the bytes of `text` it shows, the
+/// `>` `<` of a forced transition or a centered line left out.
+pub fn elements(text: &str) -> Vec<(&'static str, Range<usize>)> {
+    let kind = layout(text);
+    let mut named = false;
+    let mut start = 0;
+    let mut out = Vec::new();
+    for line in text.split('\n') {
+        let mut range = start..start + line.len();
+        start = range.end + 1;
+        let class = match kind {
+            "dialogue" if !named && !line.trim().is_empty() => {
+                named = true;
+                "character"
+            }
+            "dialogue" if line.trim_start().starts_with('(') => "parenthetical",
+            "transition" | "centered" => {
+                let head = line.trim_start();
+                let head = head.strip_prefix('>').unwrap_or(head).trim_start();
+                let body = head.trim_end();
+                let body = body.strip_suffix('<').unwrap_or(body).trim_end();
+                range.start += line.len() - head.len();
+                range.end = range.start + body.len();
+                kind
+            }
+            k => k,
+        };
+        out.push((class, range));
+    }
+    out
+}
+
+/// The character who speaks in a beat, in capitals, without their
+/// extension: `MARIE` for `MARIE (V.O.)`.
+pub fn character(text: &str) -> Option<String> {
+    let first = text.lines().find(|l| !l.trim().is_empty())?;
+    let name = first.trim().trim_start_matches('@').split(['(', '^']).next()?.trim();
+    (layout(text) == "dialogue" && !name.is_empty()).then(|| name.to_uppercase())
+}
+
+/// Lines a page holds, in Courier 12 with standard margins: a page is
+/// about a minute of screen time.
+pub const LINES_PER_PAGE: usize = 55;
+
+/// The lines a beat takes on a page, the blank line after it included, and
+/// how many of them are dialogue (character, parenthetical, lines).
+pub fn lines(text: &str) -> (usize, usize) {
+    let (mut all, mut dialogue) = (1, 0);
+    for (class, range) in elements(text) {
+        let width = match class {
+            "" => 60,
+            "dialogue" => 35,
+            "parenthetical" => 25,
+            _ => usize::MAX,
+        };
+        let n = text[range].chars().count().div_ceil(width).max(1);
+        all += n;
+        if matches!(class, "character" | "parenthetical" | "dialogue") {
+            dialogue += n;
+        }
+    }
+    (all, dialogue)
+}
+
+/// The story as a Fountain screenplay, archived blocks left out: acts as
+/// `#` sections, scenes as headings (forced with `.` when they do not read
+/// as one), beats as paragraphs.
+/// shortcut: a beat holding a blank line comes back as two beats, and one
+/// that starts like a heading or a section is read as one; escape them if
+/// it matters.
+pub fn to_fountain(story: &Story) -> String {
+    let mut out = format!("Title: {}\n\n", story.title);
+    for act in story.acts.iter().filter(|n| !n.archived) {
+        out += &format!("# {}\n\n", act.title);
+        for scene in act.children.iter().filter(|n| !n.archived) {
+            let forced = if scene_heading(&scene.title).is_some_and(|h| h == scene.title) { "" } else { "." };
+            out += &format!("{forced}{}\n\n", scene.title);
+            for beat in scene.children.iter().filter(|n| !n.archived && !n.text.trim().is_empty()) {
+                out += &format!("{}\n\n", beat.text.trim());
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outline(s: &Story) -> Vec<(usize, String)> {
+        fn walk(nodes: &[Node], depth: usize, out: &mut Vec<(usize, String)>) {
+            for n in nodes {
+                out.push((depth, if depth == 2 { n.text.clone() } else { n.title.clone() }));
+                walk(&n.children, depth + 1, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(&s.acts, 0, &mut out);
+        out
+    }
+
+    #[test]
+    fn sections_scenes_and_paragraphs_become_acts_scenes_and_beats() {
+        let fountain = "Title:\r\n    _Le Phare_\r\nAuthor: Robin\r\n\r\nUn prologue.\r\n\r\n# L'arrivée\r\n\r\n\
+            INT. QUAI - NUIT #1#\r\n\r\nLéa descend.\r\n\r\nANNE\r\nBienvenue.\r\n\r\n===\r\n\r\n\
+            /* coupé\r\n\r\nau montage */.flashback\r\n\r\n# Vide\r\n";
+        let s = Story::from_fountain(fountain);
+        assert_eq!(s.title, "Le Phare");
+        let o = outline(&s);
+        assert_eq!(
+            o.iter().map(|(d, t)| (*d, t.as_str())).collect::<Vec<_>>(),
+            [
+                (0, "Nouvel acte"),
+                (1, "Nouvelle scène"),
+                (2, "Un prologue."),
+                (0, "L'arrivée"),
+                (1, "INT. QUAI - NUIT"),
+                (2, "Léa descend."),
+                (2, "ANNE\nBienvenue."),
+                (1, "flashback"),
+                (2, ""),
+                (0, "Vide"),
+                (1, "Nouvelle scène"),
+                (2, ""),
+            ]
+        );
+        assert_eq!(Story::from_json(&s.to_json()).unwrap(), s);
+    }
+
+    #[test]
+    fn beats_are_laid_out_by_what_they_hold() {
+        assert_eq!(layout("MARIE (V.O.)\nIl est vide."), "dialogue");
+        assert_eq!(layout("@ANNE\n(bas)\nViens."), "dialogue");
+        assert_eq!(layout("Marie entre.\nElle s'assoit."), "");
+        assert_eq!(layout("COUPE SUR :"), "transition");
+        assert_eq!(layout("CUT TO:"), "transition");
+        assert_eq!(layout("> FIN <"), "centered");
+        assert_eq!(layout("BOUM."), "");
+    }
+
+    #[test]
+    fn a_dialogue_splits_into_character_parenthetical_and_lines() {
+        let shown = |text: &str| -> Vec<(&str, String)> {
+            elements(text).into_iter().map(|(c, r)| (c, text[r].to_string())).collect()
+        };
+        assert_eq!(
+            shown("ANNE\n(bas)\nViens.\nVite."),
+            [
+                ("character", "ANNE".into()),
+                ("parenthetical", "(bas)".into()),
+                ("dialogue", "Viens.".into()),
+                ("dialogue", "Vite.".into())
+            ]
+        );
+        assert_eq!(shown("> FIN <"), [("centered", "FIN".into())]);
+        assert_eq!(shown(">NOIR."), [("transition", "NOIR.".into())]);
+        assert_eq!(shown("Il pleut.\nÉlise court."), [("", "Il pleut.".into()), ("", "Élise court.".into())]);
+    }
+
+    #[test]
+    fn export_reads_back_as_the_same_story() {
+        let s = Story::from_fountain(
+            "Title: Le Phare\n\nUn prologue.\n\n# L'arrivée\n\nINT. QUAI - NUIT\n\nLéa descend.\n\n\
+             ANNE\n(bas)\nBienvenue.\n\n.flashback\n\nCOUPE SUR :\n",
+        );
+        let back = Story::from_fountain(&to_fountain(&s));
+        assert_eq!(back.title, "Le Phare");
+        assert_eq!(outline(&back), outline(&s));
+    }
+
+    #[test]
+    fn characters_and_page_lines() {
+        assert_eq!(character("@MARIE (V.O.)\nIl est vide."), Some("MARIE".into()));
+        assert_eq!(character("Marie entre."), None);
+        // An action of 61 characters wraps on two lines, then the blank line.
+        assert_eq!(lines(&"a".repeat(61)), (3, 0));
+        // Character, parenthetical, 36 characters of dialogue on two lines, blank.
+        assert_eq!(lines(&format!("ANNE\n(bas)\n{}", "a".repeat(36))), (5, 4));
+    }
+
+    #[test]
+    fn a_script_without_title_page_or_heading_still_makes_a_story() {
+        let s = Story::from_fountain("EXTÉRIEUR du phare.\nNote: rien.");
+        assert_eq!(s.title, "Sans titre");
+        assert_eq!(outline(&s)[2].1, "EXTÉRIEUR du phare.\nNote: rien.");
+        assert_eq!(Story::from_fountain("").acts.len(), 1);
+    }
+}

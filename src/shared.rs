@@ -12,6 +12,12 @@
 //! since a parent is always one level up, no move makes a cycle. Siblings
 //! are ordered by rank, then id. A block whose parent is gone, deleted while
 //! someone added to it, is left out.
+//!
+//! The readers' comments are the root map `reviews`, from each one's id to
+//! its fields `beat`, `reply_to`, `author`, `text`, `done` and `at`, each a
+//! register that the last writer wins, and `from` and `to`, anchors in the
+//! beat's text (see [`Shared::anchor`]) that keep to the passage commented
+//! whatever is written around it.
 
 use std::collections::{HashMap, HashSet};
 
@@ -22,7 +28,7 @@ use yrs::{
     StickyIndex, Text, TextPrelim, TextRef, Transact, TransactionMut, Update,
 };
 
-use crate::model::{FORMAT, Node, Story};
+use crate::model::{FORMAT, Node, Review, Story};
 use crate::rank;
 
 /// The origin of the transactions that apply what came from elsewhere.
@@ -83,6 +89,7 @@ pub struct Shared {
     doc: Doc,
     title: TextRef,
     nodes: MapRef,
+    reviews: MapRef,
 }
 
 /// A block as the document holds it.
@@ -125,13 +132,14 @@ impl Shared {
     fn new(doc: Doc) -> Shared {
         let title = doc.get_or_insert_text("title");
         let nodes = doc.get_or_insert_map("nodes");
-        Shared { doc, title, nodes }
+        let reviews = doc.get_or_insert_map("reviews");
+        Shared { doc, title, nodes, reviews }
     }
 
     /// A new document that holds `story`.
     pub fn of(story: &Story) -> Shared {
         let shared = Shared::default();
-        shared.write_in(story);
+        _ = shared.write(story);
         shared
     }
 
@@ -176,26 +184,26 @@ impl Shared {
                 })
                 .collect()
         }
-        Story { format: FORMAT, title: self.title.get_string(&txn), acts: build(&below, None, 0) }
-    }
-
-    /// What changed since the state `before`, as an update for the others;
-    /// `None` when nothing did.
-    fn since(&self, before: &StateVector) -> Option<Vec<u8>> {
-        let txn = self.doc.transact();
-        (txn.state_vector() != *before).then(|| txn.encode_state_as_update_v1(before))
+        let mut reviews: Vec<Review> = self
+            .reviews
+            .iter(&txn)
+            .filter_map(|(key, value)| match (key.parse(), value) {
+                (Ok(id), Out::YMap(map)) => {
+                    let mut r = review(&txn, id, &map);
+                    (r.from, r.to) = resolved(&txn, self.text(&txn, Field::Text(r.beat)).as_ref(), &map);
+                    Some(r)
+                }
+                _ => None,
+            })
+            .collect();
+        reviews.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.id.cmp(&b.id)));
+        Story { format: FORMAT, title: self.title.get_string(&txn), acts: build(&below, None, 0), reviews }
     }
 
     /// Makes the document hold `story`, by the fewest changes: blocks gone
     /// are deleted, new ones added, texts spliced, and among siblings only
     /// those out of order get a new rank. Returns the update it made.
     pub fn write(&self, story: &Story) -> Option<Vec<u8>> {
-        let before = self.doc.transact().state_vector();
-        self.write_in(story);
-        self.since(&before)
-    }
-
-    fn write_in(&self, story: &Story) {
         let mut txn = self.doc.transact_mut();
         splice_to(&mut txn, &self.title, &story.title);
         let mut wanted: Vec<(&Node, usize, Option<u64>)> = Vec::new();
@@ -278,20 +286,58 @@ impl Shared {
                 low = Some(rank);
             }
         }
+        let gone: Vec<String> = self
+            .reviews
+            .keys(&txn)
+            .filter(|k| !story.reviews.iter().any(|r| r.id.to_string() == *k))
+            .map(str::to_string)
+            .collect();
+        for key in gone {
+            self.reviews.remove(&mut txn, &key);
+        }
+        for r in &story.reviews {
+            let text = self.text(&txn, Field::Text(r.beat));
+            let map = match self.reviews.get(&txn, &r.id.to_string()) {
+                Some(Out::YMap(map)) => map,
+                _ => self.reviews.insert(&mut txn, r.id.to_string(), MapPrelim::default()),
+            };
+            let was = review(&txn, r.id, &map);
+            if was.beat != r.beat {
+                map.insert(&mut txn, "beat", r.beat.to_string());
+            }
+            if was.reply_to != r.reply_to {
+                map.insert(&mut txn, "reply_to", r.reply_to.map_or_else(String::new, |p| p.to_string()));
+            }
+            let at = (&text, (r.from, r.to));
+            if let (Some(text), true) = (at.0, resolved(&txn, at.0.as_ref(), &map) != at.1) {
+                let now = text.get_string(&txn);
+                for (key, byte) in [("from", r.from), ("to", r.to)] {
+                    if let Some(anchor) = stick(&txn, text, &now, byte) {
+                        map.insert(&mut txn, key, yrs::Any::Buffer(anchor.into()));
+                    }
+                }
+            }
+            for (key, old, new) in [("author", &was.author, &r.author), ("text", &was.text, &r.text)] {
+                if old != new {
+                    map.insert(&mut txn, key, new.clone());
+                }
+            }
+            if was.done != r.done {
+                map.insert(&mut txn, "done", r.done);
+            }
+            if was.at != r.at {
+                map.insert(&mut txn, "at", r.at);
+            }
+        }
+        changes(&txn)
     }
 
     /// Applies to a text the edit a reader made to `seen`, the text as they
     /// saw it. When the document has changed since, by someone else, the edit
     /// is moved past that change. Returns the update it made.
     pub fn splice(&self, field: Field, seen: &str, edit: &Splice) -> Option<Vec<u8>> {
-        let before = self.doc.transact().state_vector();
-        self.splice_in(field, seen, edit);
-        self.since(&before)
-    }
-
-    fn splice_in(&self, field: Field, seen: &str, edit: &Splice) {
         let mut txn = self.doc.transact_mut();
-        let Some(text) = self.text(&txn, field) else { return };
+        let text = self.text(&txn, field)?;
         let now = text.get_string(&txn);
         let (mut at, mut end) = (edit.at, edit.at + edit.removed);
         if now != seen {
@@ -301,6 +347,7 @@ impl Shared {
         let fit = |p: usize| (0..=p.min(now.len())).rev().find(|&q| now.is_char_boundary(q)).unwrap_or(0);
         let (at, end) = (fit(at), fit(end.max(at)));
         replace(&mut txn, &text, &now, at, end, &edit.inserted);
+        changes(&txn)
     }
 
     /// An anchor at the byte `at` of a text: a position that keeps to the
@@ -310,31 +357,13 @@ impl Shared {
     pub fn anchor(&self, field: Field, at: usize) -> Option<Vec<u8>> {
         let txn = self.doc.transact();
         let text = self.text(&txn, field)?;
-        let now = text.get_string(&txn);
-        let at = (0..=at.min(now.len())).rev().find(|&b| now.is_char_boundary(b))?;
-        let (after, letter) = match now[..at].chars().next_back() {
-            Some(c) if at == now.len() => (1, at - c.len_utf8()),
-            _ => (0, at),
-        };
-        let sticky = text.sticky_index(&txn, units(&now, letter), Assoc::After)?;
-        Some([vec![after], sticky.encode_v1()].concat())
+        stick(&txn, &text, &text.get_string(&txn), at)
     }
 
     /// Where an anchor in the text `field` stands now: a byte of it.
     pub fn resolve(&self, field: Field, anchor: &[u8]) -> Option<usize> {
-        let (&after, sticky) = anchor.split_first()?;
-        let sticky = StickyIndex::decode_v1(sticky).ok()?;
         let txn = self.doc.transact();
-        let unit = sticky.get_offset(&txn)?.index as usize;
-        let now = self.text(&txn, field)?.get_string(&txn);
-        let mut units = 0;
-        for (byte, c) in now.char_indices() {
-            if units >= unit {
-                return Some(if after == 0 { byte } else { byte + c.len_utf8() });
-            }
-            units += c.len_utf16();
-        }
-        Some(now.len())
+        unstick(&txn, &self.text(&txn, field)?, anchor)
     }
 
     /// The text `field` stands for, if it exists.
@@ -371,6 +400,77 @@ fn entry<T: ReadTxn>(txn: &T, id: u64, map: &MapRef) -> Entry {
         title: string("title"),
         text: string("text"),
         archived: flag(txn, map, "archived"),
+    }
+}
+
+/// What the transaction `txn` changed, as an update for the others; `None`
+/// when it changed nothing. A deletion alone leaves the state vector as it
+/// was, so its delete set counts too.
+fn changes(txn: &TransactionMut) -> Option<Vec<u8>> {
+    (!txn.insert_set().is_empty() || !txn.delete_set().is_empty()).then(|| txn.encode_update_v1())
+}
+
+/// An anchor at the byte `at` of `text`, which reads `now`.
+fn stick<T: ReadTxn>(txn: &T, text: &TextRef, now: &str, at: usize) -> Option<Vec<u8>> {
+    let at = (0..=at.min(now.len())).rev().find(|&b| now.is_char_boundary(b))?;
+    let (after, letter) = match now[..at].chars().next_back() {
+        Some(c) if at == now.len() => (1, at - c.len_utf8()),
+        _ => (0, at),
+    };
+    let sticky = text.sticky_index(txn, units(now, letter), Assoc::After)?;
+    Some([vec![after], sticky.encode_v1()].concat())
+}
+
+/// Where an anchor in `text` stands now: a byte of it.
+fn unstick<T: ReadTxn>(txn: &T, text: &TextRef, anchor: &[u8]) -> Option<usize> {
+    let (&after, sticky) = anchor.split_first()?;
+    let sticky = StickyIndex::decode_v1(sticky).ok()?;
+    let unit = sticky.get_offset(txn)?.index as usize;
+    let now = text.get_string(txn);
+    let mut units = 0;
+    for (byte, c) in now.char_indices() {
+        if units >= unit {
+            return Some(if after == 0 { byte } else { byte + c.len_utf8() });
+        }
+        units += c.len_utf16();
+    }
+    Some(now.len())
+}
+
+/// The bytes a comment's anchors stand at in `text`, its beat's; nothing
+/// for a reply, or a comment whose beat is gone.
+fn resolved<T: ReadTxn>(txn: &T, text: Option<&TextRef>, map: &MapRef) -> (usize, usize) {
+    let Some(text) = text else { return (0, 0) };
+    let at = |key: &str| match map.get(txn, key) {
+        Some(Out::Any(yrs::Any::Buffer(b))) => unstick(txn, text, &b),
+        _ => None,
+    };
+    match (at("from"), at("to")) {
+        (Some(from), Some(to)) => (from, to.max(from)),
+        _ => (0, 0),
+    }
+}
+
+fn review<T: ReadTxn>(txn: &T, id: u64, map: &MapRef) -> Review {
+    let string = |key: &str| match map.get(txn, key) {
+        Some(Out::Any(yrs::Any::String(s))) => s.to_string(),
+        _ => String::new(),
+    };
+    let at = match map.get(txn, "at") {
+        Some(Out::Any(yrs::Any::Number(yrs::Number::Float(n)))) => n,
+        Some(Out::Any(yrs::Any::Number(yrs::Number::Int(n)))) => n as f64,
+        _ => 0.0,
+    };
+    Review {
+        id,
+        beat: string("beat").parse().unwrap_or(0),
+        reply_to: string("reply_to").parse().ok(),
+        from: 0,
+        to: 0,
+        author: string("author"),
+        text: string("text"),
+        done: flag(txn, map, "done"),
+        at,
     }
 }
 
@@ -556,6 +656,56 @@ mod tests {
         let text = a.read().find(beat).unwrap().text.clone();
         a.splice(Field::Text(beat), &text, &Splice { at: len, removed: 0, inserted: " Encore.".into() });
         assert_eq!(a.resolve(Field::Text(beat), &end), Some(len));
+    }
+
+    #[test]
+    fn reviews_travel_and_merge() {
+        let story = crate::example::kerlaz();
+        let (a, b) = pair(&story);
+        let beat = story.acts[0].children[0].children[0].id;
+        let mut sa = a.read();
+        sa.reviews.push(Review::new(beat, 0, 4, "Ana", "Trop long", 2.0));
+        a.write(&sa);
+        let mut sb = b.read();
+        sb.reviews.push(Review::new(beat, 0, 0, "Bo", "J'adore", 1.0));
+        b.write(&sb);
+        exchange(&a, &b);
+        let merged = a.read();
+        assert_eq!(merged, b.read());
+        assert_eq!(merged.reviews.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["J'adore", "Trop long"]);
+        let mut done = merged.clone();
+        done.reviews[1].done = true;
+        done.reviews.remove(0);
+        b.apply(&a.write(&done).unwrap()).unwrap();
+        assert_eq!(b.read().reviews, done.reviews);
+        assert!(a.write(&done).is_none());
+        // The passage commented keeps to its letters when text comes before.
+        let text = a.read().find(beat).unwrap().text.clone();
+        let quote = text[..4].to_string();
+        a.splice(Field::Text(beat), &text, &Splice { at: 0, removed: 0, inserted: "Là. ".into() });
+        let now = a.read();
+        let r = &now.reviews[0];
+        assert_eq!(&now.find(beat).unwrap().text[r.from..r.to], quote);
+        // A reply follows its comment.
+        let mut more = now.clone();
+        more.reviews.push(Review::reply(&now.reviews[0], "Bo", "D'accord", 3.0));
+        b.apply(&a.write(&more).unwrap()).unwrap();
+        assert_eq!(b.read().reviews[1].reply_to, Some(now.reviews[0].id));
+    }
+
+    #[test]
+    fn a_deletion_alone_travels() {
+        let story = crate::example::kerlaz();
+        let (a, b) = pair(&story);
+        let beat = story.acts[0].children[0].children[0].id;
+        let text = a.read().find(beat).unwrap().text.clone();
+        let cut = a.splice(Field::Text(beat), &text, &Splice { at: 0, removed: 1, inserted: String::new() });
+        b.apply(&cut.expect("a deletion is a change")).unwrap();
+        assert_eq!(b.read().find(beat).unwrap().text, text[1..]);
+        let mut less = a.read();
+        less.remove(beat);
+        b.apply(&a.write(&less).expect("a deletion is a change")).unwrap();
+        assert!(b.read().find(beat).is_none());
     }
 
     #[test]

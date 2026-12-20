@@ -7,10 +7,11 @@
 
 use leptos::prelude::*;
 use scenar::engine::Kind;
+use scenar::fountain;
 use scenar::model::Level;
 use scenar::shared::Field;
 
-use super::{field, more};
+use super::{comments, field, more};
 use crate::dnd;
 use crate::state::{Note, Popup, State};
 use crate::storage::dom_id;
@@ -139,7 +140,20 @@ fn Beat(id: u64) -> impl IntoView {
         })
     });
     let class = move || format!("beat{}{}", if st.holds_lit(id) { " hl" } else { "" }, dnd::class(st, id));
+    // A dialogue, a transition or a centered line shows as a screenplay sets
+    // it, and as the plain text it is while it is being written.
+    let editing = RwSignal::new(false);
+    let page = move || !editing.get() && !fountain::layout(&text.get()).is_empty();
     let notes = Memo::new(move |_| st.notes(id));
+    // What the mirrors mark: the lit occurrences and the passages commented.
+    let marks = move || {
+        let mut marks: Vec<(std::ops::Range<usize>, &'static str)> =
+            st.lit_spans(id).into_iter().map(|r| (r, "lit")).collect();
+        marks.extend(
+            comments::spans(st, id).into_iter().map(|(r, on)| (r, if on { "commented on" } else { "commented" })),
+        );
+        marks
+    };
     let note = move |n: Note| {
         let kind = match n.kind {
             Kind::Setup => "setup",
@@ -180,30 +194,75 @@ fn Beat(id: u64) -> impl IntoView {
                     {number}
                 </span>
             </div>
-            <div class="grow" class:sel=move || st.is_selected(id)>
-                <div class="mirror" aria-hidden="true">{move || marked(&text.get(), &st.lit_spans(id))}</div>
+            <div
+                class=move || {
+                    format!("grow{}{}", if page() { " page" } else { "" }, if st.is_selected(id) { " sel" } else { "" })
+                }
+                on:focusin=move |_| editing.set(true)
+                on:focusout=move |_| editing.set(false)
+                on:click=move |_| comments::at_caret(st, id)
+            >
+                {move || {
+                    page().then(|| view! { <div class="screen" aria-hidden="true">{screen(&text.get(), &marks())}</div> })
+                }}
+                <div class="mirror" aria-hidden="true">{move || marked(&text.get(), &marks())}</div>
                 {field::area(st, id)}
                 <div class="mirror carets" aria-hidden="true">{move || carets(&text.get(), &cursors.get())}</div>
             </div>
-            <div class="notes">{move || notes.get().into_iter().map(note).collect_view()}</div>
+            <div class="notes">
+                {move || notes.get().into_iter().map(note).collect_view()}
+                {comments::draft(st, id)}
+                {comments::margin(st, id)}
+            </div>
         </div>
     }
 }
 
-/// The text of a beat with its lit occurrences marked, laid under the text
-/// field, which it also sizes: a trailing space keeps a last empty line.
-fn marked(text: &str, spans: &[std::ops::Range<usize>]) -> impl IntoView + use<> {
-    let mut parts = Vec::new();
-    let mut at = 0;
-    for span in spans.iter().filter(|s| s.end <= text.len()) {
-        if span.start < at || !text.is_char_boundary(span.start) || !text.is_char_boundary(span.end) {
-            continue;
-        }
-        parts.push(text[at..span.start].to_string().into_any());
-        parts.push(view! { <mark>{text[span.clone()].to_string()}</mark> }.into_any());
-        at = span.end;
-    }
-    parts.push(format!("{} ", &text[at..]).into_any());
+/// A beat set as a screenplay, line by line, its lit occurrences marked.
+/// shortcut: the others' cursors are not drawn on it, only on the plain text
+/// shown while the beat is being written.
+fn screen(text: &str, marks: &[(std::ops::Range<usize>, &'static str)]) -> impl IntoView + use<> {
+    fountain::elements(text)
+        .into_iter()
+        .map(|(class, line)| view! { <div class=class>{painted(text, line, marks)}</div> })
+        .collect_view()
+}
+
+/// The pieces of `text` in `range`, each marked with the classes of the
+/// marks that cover it, which may overlap.
+fn painted(
+    text: &str,
+    range: std::ops::Range<usize>,
+    marks: &[(std::ops::Range<usize>, &'static str)],
+) -> Vec<AnyView> {
+    let mut cuts: Vec<usize> = marks
+        .iter()
+        .flat_map(|(r, _)| [r.start, r.end])
+        .chain([range.start, range.end])
+        .filter(|&c| range.contains(&c) || c == range.end)
+        .filter(|&c| text.is_char_boundary(c))
+        .collect();
+    cuts.sort();
+    cuts.dedup();
+    cuts.windows(2)
+        .map(|w| {
+            let piece = text[w[0]..w[1]].to_string();
+            let classes: Vec<&str> =
+                marks.iter().filter(|(r, _)| r.start <= w[0] && w[1] <= r.end).map(|(_, c)| *c).collect();
+            if classes.is_empty() {
+                piece.into_any()
+            } else {
+                view! { <mark class=classes.join(" ")>{piece}</mark> }.into_any()
+            }
+        })
+        .collect()
+}
+
+/// The text of a beat with its marks, laid under the text field, which it
+/// also sizes: a trailing space keeps a last empty line.
+fn marked(text: &str, marks: &[(std::ops::Range<usize>, &'static str)]) -> impl IntoView + use<> {
+    let mut parts = painted(text, 0..text.len(), marks);
+    parts.push(" ".into_any());
     parts
 }
 
