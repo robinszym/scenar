@@ -4,12 +4,16 @@
 //! fresh random id and answers that id. `GET /api/stories/{id}` says whether
 //! it exists. `GET /api/stories/{id}/live` is a WebSocket on which the
 //! browsers open on a story keep it in sync, by the Yjs sync protocol (see
-//! [`room`]). Limits: 2 MiB a story, 20 new stories an hour from one
+//! [`room`]). `GET /api/stories/{id}/doc` answers the whole story as a Yrs
+//! update, and `POST` to it merges one and passes it on to the browsers: the
+//! way a tool without a WebSocket, such as the `scenar` command, edits it. Limits: 2 MiB a story, 20 new stories an hour from one
 //! address; nothing expires.
 //!
 //! It serves the listening socket systemd passes it (socket activation),
 //! else `127.0.0.1:SCENAR_PORT`. Environment: `SCENAR_DATA`, the directory of
-//! the stories, and `SCENAR_PORT`, 4010 by default.
+//! the stories, `SCENAR_PORT`, 4010 by default, and `SCENAR_SITE`, the
+//! directory of the built site (`trunk build`): when given, the server serves
+//! it too, so that one process runs all of Scenar.
 
 mod room;
 
@@ -58,6 +62,8 @@ async fn main() {
         .route("/api/stories", post(create))
         .route("/api/stories/{id}", get(exists))
         .route("/api/stories/{id}/live", get(live))
+        .route("/api/stories/{id}/doc", get(doc).post(merge))
+        .fallback(site)
         .layer(DefaultBodyLimit::max(MAX_BYTES))
         .with_state(app.clone());
     println!("scenar-server: stories in {}", app.data.display());
@@ -171,6 +177,56 @@ async fn exists(State(app): State<App>, Path(id): Path<String>) -> StatusCode {
     }
 }
 
+/// A file of the site, or its page for any other path, such as a story's
+/// link; nothing without `SCENAR_SITE`.
+async fn site(uri: axum::http::Uri) -> Response {
+    match std::env::var("SCENAR_SITE") {
+        Ok(dir) => site_file(std::path::Path::new(&dir), uri.path()).await,
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// The file at `path` in `dir`, or its `index.html` when there is none or
+/// the path would leave `dir` or show a hidden file.
+async fn site_file(dir: &std::path::Path, path: &str) -> Response {
+    let rel = path.trim_start_matches('/');
+    let safe = !rel.is_empty() && !rel.split('/').any(|part| part == ".." || part.starts_with('.'));
+    let file = match if safe { tokio::fs::read(dir.join(rel)).await.ok() } else { None } {
+        Some(bytes) => Some((rel, bytes)),
+        None => tokio::fs::read(dir.join("index.html")).await.ok().map(|b| ("index.html", b)),
+    };
+    let Some((name, bytes)) = file else { return StatusCode::NOT_FOUND.into_response() };
+    let kind = match name.rsplit('.').next() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") => "text/javascript",
+        Some("wasm") => "application/wasm",
+        Some("css") => "text/css",
+        Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
+        Some("ttf") => "font/ttf",
+        _ => "application/octet-stream",
+    };
+    ([(axum::http::header::CONTENT_TYPE, kind)], bytes).into_response()
+}
+
+async fn doc(State(app): State<App>, Path(id): Path<String>) -> Response {
+    match if valid_id(&id) { app.rooms.open(&id).await } else { None } {
+        Some(room) => room.lock().await.encode().into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn merge(State(app): State<App>, Path(id): Path<String>, body: Bytes) -> StatusCode {
+    let Some(room) = (if valid_id(&id) { app.rooms.open(&id).await } else { None }) else {
+        return StatusCode::NOT_FOUND;
+    };
+    match room.lock().await.apply(room::NOBODY, body.to_vec()) {
+        Ok(()) => StatusCode::NO_CONTENT,
+        Err(room::Refused::TooLarge) => StatusCode::PAYLOAD_TOO_LARGE,
+        Err(room::Refused::NotAnUpdate) => StatusCode::BAD_REQUEST,
+    }
+}
+
 async fn live(State(app): State<App>, Path(id): Path<String>, ws: WebSocketUpgrade) -> Response {
     let Some(room) = (if valid_id(&id) { app.rooms.open(&id).await } else { None }) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -187,5 +243,30 @@ mod tests {
         let (a, b) = (fresh_id(), fresh_id());
         assert!(valid_id(&a) && valid_id(&b) && a != b);
         assert!(!valid_id("../../etc/passwd") && !valid_id("abc"));
+    }
+
+    #[tokio::test]
+    async fn the_site_never_serves_a_file_outside_its_directory() {
+        let root = std::env::temp_dir().join(format!("scenar-site-{}", std::process::id()));
+        let dir = root.join("site");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.html"), "page").unwrap();
+        std::fs::write(dir.join("app.wasm"), "wasm").unwrap();
+        std::fs::write(dir.join(".env"), "hidden").unwrap();
+        std::fs::write(root.join("secret"), "secret").unwrap();
+        let body = |path: &'static str| {
+            let dir = dir.clone();
+            async move {
+                let r = site_file(&dir, path).await;
+                let kind = r.headers()["content-type"].to_str().unwrap().to_string();
+                let bytes = axum::body::to_bytes(r.into_body(), 1024).await.unwrap();
+                (kind, String::from_utf8(bytes.to_vec()).unwrap())
+            }
+        };
+        assert_eq!(body("/app.wasm").await, ("application/wasm".into(), "wasm".into()));
+        assert_eq!(body("/UW3qsB5GNpbZ6agt").await.1, "page");
+        assert_eq!(body("/../secret").await.1, "page");
+        assert_eq!(body("/.env").await.1, "page");
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

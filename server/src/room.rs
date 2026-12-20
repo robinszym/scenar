@@ -142,7 +142,35 @@ impl Rooms {
     }
 }
 
+/// Why a room turned an update down.
+#[derive(Debug, PartialEq)]
+pub enum Refused {
+    TooLarge,
+    NotAnUpdate,
+}
+
+/// The peer an update sent over HTTP comes from: no browser, so all hear it.
+pub const NOBODY: u64 = u64::MAX;
+
 impl Room {
+    /// The whole story, as an update that recreates it.
+    pub fn encode(&self) -> Vec<u8> {
+        self.doc.transact().encode_state_as_update_v1(&StateVector::default())
+    }
+
+    /// Merges `update`, from the browser `from`, and passes it on to the others.
+    pub fn apply(&mut self, from: u64, update: Vec<u8>) -> Result<(), Refused> {
+        if self.weight + update.len() > MAX_BYTES {
+            return Err(Refused::TooLarge);
+        }
+        let decoded = Update::decode_v1(&update).map_err(|_| Refused::NotAnUpdate)?;
+        self.doc.transact_mut().apply_update(decoded).map_err(|_| Refused::NotAnUpdate)?;
+        self.weight += update.len();
+        self.dirty = true;
+        self.send_others(from, &Message::Sync(SyncMessage::Update(update)).encode_v1());
+        Ok(())
+    }
+
     fn send_others(&self, from: u64, bytes: &[u8]) {
         for (&peer, (tx, _)) in &self.peers {
             if peer != from {
@@ -164,19 +192,14 @@ impl Room {
                 let diff = self.doc.transact().encode_state_as_update_v1(&sv);
                 _ = reply.send(Message::Sync(SyncMessage::SyncStep2(diff)).encode_v1());
             }
-            Message::Sync(SyncMessage::SyncStep2(update) | SyncMessage::Update(update)) => {
-                if self.weight + update.len() > MAX_BYTES {
+            Message::Sync(SyncMessage::SyncStep2(update) | SyncMessage::Update(update)) => match self.apply(from, update) {
+                Ok(()) => {}
+                Err(Refused::TooLarge) => {
                     _ = reply.send(Message::Custom(TOO_LARGE, Vec::new()).encode_v1());
                     return false;
                 }
-                let Ok(decoded) = Update::decode_v1(&update) else { return false };
-                if self.doc.transact_mut().apply_update(decoded).is_err() {
-                    return false;
-                }
-                self.weight += update.len();
-                self.dirty = true;
-                self.send_others(from, &Message::Sync(SyncMessage::Update(update)).encode_v1());
-            }
+                Err(Refused::NotAnUpdate) => return false,
+            },
             Message::Awareness(update) => {
                 let mine = &mut self.peers.get_mut(&from).expect("a connected peer").1;
                 for (&client, entry) in &update.clients {
