@@ -93,6 +93,8 @@ pub struct State {
     /// Whether the page shows the example, to someone signed out: their
     /// draft stays kept, untouched, for when they sign in.
     pub example: RwSignal<bool>,
+    /// On the story's link, who owns it: `Some(None)` if nobody does.
+    pub owner: RwSignal<Option<Option<String>>>,
     /// On a review link, the version read.
     pub reading: RwSignal<Option<Version>>,
     /// On the story's link, its review link and the version it opens.
@@ -234,6 +236,7 @@ impl State {
             reader,
             me: LocalResource::new(link::me),
             reading: RwSignal::new(None),
+            owner: RwSignal::new(None),
             review: RwSignal::new(None),
             example: RwSignal::new(false),
             versions,
@@ -284,6 +287,16 @@ impl State {
                 } else {
                     st.load_versions(true);
                     st.load_review();
+                    leptos::task::spawn_local(async move { st.owner.set(link::owner(id).await) });
+                    // Back from signing in to save it: save it.
+                    Effect::new(move |_| {
+                        if st.owner.get() == Some(None)
+                            && matches!(st.me.get().flatten(), Some(Some(_)))
+                            && storage::take_claim(id)
+                        {
+                            st.save_to_account();
+                        }
+                    });
                 }
                 Effect::new(move |_| {
                     if !reader {
@@ -294,6 +307,25 @@ impl State {
             }
         };
         st
+    }
+
+    /// Puts the story among the stories of who signed in; signs in first,
+    /// coming back here to do it.
+    pub fn save_to_account(&self) {
+        let (Some(id), st) = (self.link, *self) else { return };
+        let Some(Some(name)) = st.me.get_untracked().flatten() else {
+            storage::claim_after_sign_in(id);
+            storage::go(&link::sign_in_url());
+            return;
+        };
+        leptos::task::spawn_local(async move {
+            if link::claim(id).await {
+                st.owner.set(Some(Some(name)));
+            } else {
+                st.owner.set(link::owner(id).await);
+                storage::alert("Ce scénario n'a pas pu être sauvegardé sur ton compte.");
+            }
+        });
     }
 
     /// Fetches the review link and the version it opens.

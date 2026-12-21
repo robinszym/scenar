@@ -197,6 +197,25 @@ pub async fn version(id: &str, n: u32) -> Option<scenar::model::Story> {
     Some(shared.read())
 }
 
+/// Who owns the story `id`: `Some(None)` if nobody does; `None` if the
+/// server cannot say.
+pub async fn owner(id: &str) -> Option<Option<String>> {
+    let response = fetch(&web_sys::Request::new_with_str(&format!("/api/stories/{id}/owner")).ok()?).await?;
+    (response.status() == 200).then_some(())?;
+    let v: serde_json::Value = serde_json::from_str(&text(&response).await).ok()?;
+    Some(v["owner"].as_str().map(String::from))
+}
+
+/// Makes who signed in the owner of the story `id`, if nobody is.
+pub async fn claim(id: &str) -> bool {
+    let init = web_sys::RequestInit::new();
+    init.set_method("POST");
+    let Ok(request) = web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/owner"), &init) else {
+        return false;
+    };
+    fetch(&request).await.is_some_and(|r| r.status() == 200)
+}
+
 /// What `create` answers when the server wants a sign-in first.
 pub const SIGN_IN: &str = "connecte-toi pour créer un scénario";
 

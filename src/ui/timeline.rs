@@ -180,12 +180,21 @@ fn review_link(st: State) -> AnyView {
 /// Who signed in, or the way to, always in view; nothing if the server
 /// has no accounts.
 pub fn who(st: State) -> impl IntoView {
-    move || match st.me.get().flatten()? {
+    let save = move || {
+        (st.owner.get() == Some(None) && st.me.get().flatten().is_some()).then(|| {
+            view! {
+                <button class="btn signin save" title="Le garder dans tes scénarios, sur ton compte cheapmo.ch"
+                    on:click=move |_| st.save_to_account()>"Sauvegarder"</button>
+            }
+        })
+    };
+    let name = move || match st.me.get().flatten()? {
         None => Some(view! { <a class="btn signin" href=link::sign_in_url()>"Se connecter"</a> }.into_any()),
         Some(name) => {
             Some(view! { <span class="signin hint" title="Connecté avec login.cheapmo.ch">{name}</span> }.into_any())
         }
-    }
+    };
+    (save, name)
 }
 
 /// Who signed in, and their stories; nothing if the server has no accounts.

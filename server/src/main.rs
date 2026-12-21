@@ -72,6 +72,7 @@ async fn main() {
         .route("/api/stories/{id}", get(exists))
         .route("/api/stories/{id}/live", get(live))
         .route("/api/stories/{id}/doc", get(doc).post(merge))
+        .route("/api/stories/{id}/owner", get(owner).post(claim))
         .route("/api/stories/{id}/review", get(review_info).post(review_link).delete(review_unlink))
         .route("/api/stories/{id}/versions", get(versions).post(save_version))
         .route("/api/stories/{id}/versions/{n}", get(version))
@@ -247,6 +248,42 @@ async fn me(State(app): State<App>, headers: HeaderMap) -> Response {
     match login.user(&headers) {
         Some(name) => axum::Json(serde_json::json!({ "name": name })).into_response(),
         None => StatusCode::UNAUTHORIZED.into_response(),
+    }
+}
+
+/// Who owns the story `id`, as `{"owner": name}`, `null` if nobody does:
+/// made before accounts, or by a client not signed in.
+async fn owner(State(app): State<App>, Path(id): Path<String>) -> Response {
+    if !(valid_id(&id) && app.data.join(format!("{id}.ydoc")).exists()) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let owner = tokio::fs::read_to_string(app.data.join(format!("{id}.owner"))).await.ok();
+    axum::Json(serde_json::json!({ "owner": owner })).into_response()
+}
+
+/// Makes who signed in the owner of the story `id`, if nobody is; it then
+/// lists among theirs. 409 if someone else owns it.
+async fn claim(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    let Some(login) = &app.login else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(name) = login.user(&headers) else { return StatusCode::UNAUTHORIZED.into_response() };
+    if !(valid_id(&id) && app.data.join(format!("{id}.ydoc")).exists()) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match take(&app.data.join(format!("{id}.owner")), &name).await {
+        Ok(true) => StatusCode::OK.into_response(),
+        Ok(false) => StatusCode::CONFLICT.into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// Writes `name` in the owner file `path` if it has none. Whether `name`
+/// owns it now. Of two taking it at once, one wins: the file is made new.
+async fn take(path: &std::path::Path, name: &str) -> std::io::Result<bool> {
+    use tokio::io::AsyncWriteExt;
+    match tokio::fs::OpenOptions::new().write(true).create_new(true).open(path).await {
+        Ok(mut file) => file.write_all(name.as_bytes()).await.map(|()| true),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(tokio::fs::read_to_string(path).await? == name),
+        Err(e) => Err(e),
     }
 }
 
@@ -484,6 +521,17 @@ mod tests {
         let (a, b) = (fresh_id(), fresh_id());
         assert!(valid_id(&a) && valid_id(&b) && a != b);
         assert!(!valid_id("../../etc/passwd") && !valid_id("abc"));
+    }
+
+    #[tokio::test]
+    async fn a_story_without_owner_goes_to_who_takes_it_first() {
+        let path = std::env::temp_dir().join(format!("scenar-owner-{}", std::process::id()));
+        _ = std::fs::remove_file(&path);
+        assert!(take(&path, "robin").await.unwrap());
+        assert!(take(&path, "robin").await.unwrap(), "taking it again is fine");
+        assert!(!take(&path, "mario").await.unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "robin");
+        std::fs::remove_file(path).unwrap();
     }
 
     #[tokio::test]

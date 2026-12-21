@@ -55,6 +55,23 @@ pub fn copy_of(id: &str) -> Option<Vec<u8>> {
     STANDARD.decode(get(&format!("scenar.link.{id}"))?).ok()
 }
 
+/// Whether the story `id` was to be saved to the account once signed in;
+/// asked once.
+pub fn take_claim(id: &str) -> bool {
+    let wanted = get(CLAIM_KEY).as_deref() == Some(id);
+    if wanted && let Some(s) = local() {
+        _ = s.remove_item(CLAIM_KEY);
+    }
+    wanted
+}
+
+/// Saves the story `id` to the account once signed in.
+pub fn claim_after_sign_in(id: &str) {
+    set(CLAIM_KEY, id);
+}
+
+const CLAIM_KEY: &str = "scenar.claim";
+
 pub fn keep_copy(id: &str, update: &[u8]) {
     set(&format!("scenar.link.{id}"), &STANDARD.encode(update));
 }

@@ -288,3 +288,4 @@ kbd { font: inherit; font-size: 0.85em; color: var(--mute); text-transform: none
 .toolset .comment { margin-bottom: 8px; }
 .comment-tabs { display: flex; gap: 1.2em; margin: 8px 0 10px; }
 .comment-tabs .sel { color: var(--acc); text-decoration: underline; }
+.btn.save { color: var(--acc); }
