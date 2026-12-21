@@ -83,7 +83,7 @@ impl Story {
         let mut story = if acts.is_empty() {
             Story::blank()
         } else {
-            Story { format: FORMAT, title: String::new(), acts, reviews: Vec::new(), branches: Vec::new() }
+            Story { format: FORMAT, title: String::new(), acts, reviews: Vec::new(), branches: Vec::new(), lock: None }
         };
         story.title = if title.is_empty() { "Sans titre".into() } else { title };
         story
@@ -311,16 +311,41 @@ pub fn blocks(story: &Story) -> Vec<(u64, usize, bool)> {
 /// it takes and whether it is a scene heading, gives the blocks that open a
 /// page after the first, with that page's number. A heading never ends a
 /// page: it goes over with its first line.
+///
+/// With `locked` pages, the blocks that opened them, with their numbers,
+/// still do: a page that overflows goes on A pages (`12A`, `12B`), and the
+/// numbers of pages gone are taken by the page before (`12-13`). Past the
+/// last locked page, numbers go on as usual.
 /// shortcut: breaks fall between beats, never inside one as a typeset
 /// script would; a page can run a few lines long or short.
-pub fn page_starts(blocks: impl IntoIterator<Item = (u64, usize, bool)>) -> Vec<(u64, usize)> {
-    let (mut used, mut page, mut starts) = (0, 1, Vec::new());
+pub fn page_starts(blocks: impl IntoIterator<Item = (u64, usize, bool)>, locked: &[(u64, u32)]) -> Vec<(u64, String)> {
+    let last = locked.iter().map(|l| l.1).max().unwrap_or(0);
+    let (mut used, mut page, mut extra, mut starts) = (0, 1, 0, Vec::<(u64, String)>::new());
     for (id, lines, heading) in blocks {
         let needs = if heading { lines + 1 } else { lines };
-        if used > 0 && used + needs > LINES_PER_PAGE {
-            page += 1;
-            used = 0;
-            starts.push((id, page));
+        match locked.iter().find(|l| l.0 == id) {
+            Some(&(_, n)) if n > page => {
+                if n > page + 1
+                    && extra == 0
+                    && let Some(before) = starts.last_mut()
+                {
+                    before.1 = format!("{page}-{}", n - 1);
+                }
+                (page, extra, used) = (n, 0, 0);
+                starts.push((id, n.to_string()));
+            }
+            _ if used > 0 && used + needs > LINES_PER_PAGE => {
+                used = 0;
+                if page < last {
+                    extra += 1;
+                    // shortcut: past Z, letters go on in ASCII; no page grows by 26.
+                    starts.push((id, format!("{page}{}", (b'A' + extra - 1) as char)));
+                } else {
+                    page += 1;
+                    starts.push((id, page.to_string()));
+                }
+            }
+            _ => {}
         }
         used += lines;
     }
@@ -458,8 +483,27 @@ mod tests {
     fn pages_break_between_blocks_and_keep_headings_with_their_text() {
         // 53 lines, then a heading that would end the page: it opens page 2.
         let blocks = [(1, 2, true), (2, 51, false), (3, 2, true), (4, 4, false), (5, 50, false)];
-        assert_eq!(page_starts(blocks), vec![(3, 2), (5, 3)]);
-        assert_eq!(page_starts([(1, 70, false), (2, 1, false)]), vec![(2, 2)]);
+        assert_eq!(page_starts(blocks, &[]), [(3, "2".into()), (5, "3".into())]);
+        assert_eq!(page_starts([(1, 70, false), (2, 1, false)], &[]), [(2, "2".into())]);
+    }
+
+    #[test]
+    fn locked_pages_keep_their_numbers_and_take_a_pages_or_join() {
+        let locked = [(2, 2), (3, 3), (4, 4)];
+        // As locked: one block a page.
+        let page = |id| (id, 50, false);
+        let s = |v: &[(u64, &str)]| v.iter().map(|&(id, n)| (id, n.to_string())).collect::<Vec<_>>();
+        assert_eq!(page_starts([page(1), page(2), page(3), page(4)], &locked), s(&[(2, "2"), (3, "3"), (4, "4")]));
+        // Page 2 grows by a block: it goes on 2A, and 3 stays 3.
+        assert_eq!(
+            page_starts([page(1), page(2), page(9), page(3), page(4)], &locked),
+            s(&[(2, "2"), (9, "2A"), (3, "3"), (4, "4")])
+        );
+        // Page 3 is gone: page 2 takes its number. Pages after the last go on.
+        assert_eq!(
+            page_starts([page(1), page(2), page(4), page(5), page(6)], &locked),
+            s(&[(2, "2-3"), (4, "4"), (5, "5"), (6, "6")])
+        );
     }
 
     #[test]

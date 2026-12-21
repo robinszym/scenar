@@ -10,8 +10,10 @@
 //! break pages with [`fountain::page_starts`].
 //!
 //! Acts are left out, as Fountain's sections are; archived blocks too.
+//! Locked pages keep their numbers (see [`fountain::page_starts`]), and the
+//! lines of beats revised since are starred in the right margin.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::fountain;
 use crate::model::Story;
@@ -41,24 +43,30 @@ fn x(class: &str, text: &str) -> f32 {
     }
 }
 
-/// The script's pages, each its lines from the top: where each starts, and
-/// its text, empty for a blank line.
-pub fn pages(story: &Story) -> Vec<Vec<(f32, String)>> {
+/// A line of a page: where it starts, its text, empty for a blank line,
+/// and whether it is of a revised beat.
+type Line = (f32, String, bool);
+
+/// The script's pages, each its number and its lines from the top, those
+/// of the beats `revised` marked.
+pub fn pages(story: &Story, revised: &HashSet<u64>) -> Vec<(String, Vec<Line>)> {
     let blocks = fountain::blocks(story);
-    let starts: HashSet<u64> = fountain::page_starts(blocks.iter().copied()).into_iter().map(|s| s.0).collect();
-    let mut pages = vec![Vec::new()];
+    let locked = story.lock.as_ref().map_or(&[][..], |l| &l.pages);
+    let starts: HashMap<u64, String> = fountain::page_starts(blocks.iter().copied(), locked).into_iter().collect();
+    let mut pages = vec![("1".to_string(), Vec::new())];
     for (id, _, heading) in blocks {
-        if starts.contains(&id) {
-            pages.push(Vec::new());
+        if let Some(n) = starts.get(&id) {
+            pages.push((n.clone(), Vec::new()));
         }
-        let page = pages.last_mut().expect("there is a page");
+        let page = &mut pages.last_mut().expect("there is a page").1;
+        let mark = revised.contains(&id);
         let Some(node) = story.find(id) else { continue };
         if heading {
-            page.push((LEFT, node.title.trim().to_uppercase()));
+            page.push((LEFT, node.title.trim().to_uppercase(), mark));
         } else {
-            page.extend(fountain::set(&node.text).into_iter().map(|(class, line)| (x(class, &line), line)));
+            page.extend(fountain::set(&node.text).into_iter().map(|(class, line)| (x(class, &line), line, mark)));
         }
-        page.push((LEFT, String::new()));
+        page.push((LEFT, String::new(), false));
     }
     pages
 }
@@ -107,15 +115,20 @@ fn content(lines: &[(f32, f32, String)]) -> Vec<u8> {
 
 /// The script as a PDF file: a title page with the title and `subtitle`
 /// (a version, a date), then the script.
-pub fn pdf(story: &Story, subtitle: &str) -> Vec<u8> {
+/// The PDF of `story`, `subtitle` under its title, the lines of the beats
+/// `revised` starred.
+pub fn pdf(story: &Story, subtitle: &str, revised: &HashSet<u64>) -> Vec<u8> {
     let centered = |text: &str, y: f32| ((WIDTH - text.chars().count() as f32 * CHAR) / 2.0, y, text.to_string());
     let title = story.title.trim().to_uppercase();
     let mut drawn = vec![content(&[centered(&title, HEIGHT * 0.6), centered(subtitle, HEIGHT * 0.6 - 3.0 * LINE)])];
-    for (n, page) in pages(story).iter().enumerate() {
+    for (n, (number, page)) in pages(story, revised).iter().enumerate() {
         let mut lines: Vec<(f32, f32, String)> =
-            page.iter().enumerate().map(|(row, (x, text))| (*x, TOP - row as f32 * LINE, text.clone())).collect();
+            page.iter().enumerate().map(|(row, (x, text, _))| (*x, TOP - row as f32 * LINE, text.clone())).collect();
+        // A revision mark, an inch right of the text.
+        let marks = page.iter().enumerate().filter(|(_, l)| l.2 && !l.1.is_empty());
+        lines.extend(marks.map(|(row, _)| (LEFT + 60.0 * CHAR + 18.0, TOP - row as f32 * LINE, "*".to_string())));
         if n > 0 {
-            let number = format!("{}.", n + 1);
+            let number = format!("{number}.");
             lines.push((WIDTH - 72.0 - number.len() as f32 * CHAR, HEIGHT - 36.0 - 9.0, number));
         }
         drawn.push(content(&lines));
@@ -173,8 +186,8 @@ mod tests {
     #[test]
     fn a_pdf_holds_a_title_page_then_the_script_and_an_exact_index() {
         let story = crate::example::kerlaz();
-        let file = pdf(&story, "v1");
-        let pages = pages(&story).len();
+        let file = pdf(&story, "v1", &HashSet::new());
+        let pages = pages(&story, &HashSet::new()).len();
         assert!(file.starts_with(b"%PDF-1.4"));
         assert_eq!(count(&file, b"/Type /Page "), pages + 1);
         // Every entry of the index points at its object.
@@ -189,11 +202,27 @@ mod tests {
     #[test]
     fn lines_go_to_their_column_without_signs_and_in_winansi() {
         let story = Story::from_fountain("INT. QUAI - NUIT\n\nLéa voit le @phare.\n\nANNE\n(bas)\nŒuvre « là ».", true);
-        let page = &pages(&story)[0];
+        let page: Vec<(f32, String)> = pages(&story, &HashSet::new())[0].1.iter().map(|l| (l.0, l.1.clone())).collect();
         assert_eq!(page[0], (LEFT, "INT. QUAI - NUIT".into()));
         assert!(page.contains(&(LEFT, "Léa voit le phare.".into())));
         assert!(page.contains(&(266.4, "ANNE".into())));
         assert!(page.contains(&(223.2, "(bas)".into())));
         assert_eq!(string("Œuvre « là » (1)"), b"(\x8cuvre \xab l\xe0 \xbb \\(1\\))".to_vec());
+    }
+
+    #[test]
+    fn revised_beats_are_starred_and_locked_pages_keep_their_numbers() {
+        let mut story = crate::example::kerlaz();
+        let beat = story.acts[0].children[0].children[0].id;
+        let revised = HashSet::from([beat]);
+        let marked = pages(&story, &revised);
+        let starred = marked[0].1.iter().filter(|l| l.2 && !l.1.is_empty()).count();
+        assert_eq!(starred, crate::fountain::set(&story.find(beat).unwrap().text).len());
+        assert!(count(&pdf(&story, "", &revised), b"(*) Tj") == starred);
+        // Locked on a page 7 that opens with the second scene.
+        let second = story.acts[0].children[1].id;
+        story.lock = Some(crate::model::Lock { version: 1, pages: vec![(second, 7)] });
+        let numbers: Vec<String> = pages(&story, &HashSet::new()).into_iter().map(|p| p.0).collect();
+        assert_eq!(numbers[1], "7");
     }
 }

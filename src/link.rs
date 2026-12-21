@@ -177,15 +177,14 @@ pub async fn versions(id: &str) -> Vec<Version> {
     serde_json::from_str(&text(&response).await).unwrap_or_default()
 }
 
-/// Keeps the story `id` as it stands, under `name`.
-pub async fn save_version(id: &str, name: &str) -> bool {
+/// Keeps the story `id` as it stands, under `name`; answers its number.
+pub async fn save_version(id: &str, name: &str) -> Option<u32> {
     let init = web_sys::RequestInit::new();
     init.set_method("POST");
     init.set_body(&name.into());
-    let Ok(request) = web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/versions"), &init) else {
-        return false;
-    };
-    fetch(&request).await.is_some_and(|r| r.status() == 201)
+    let request = web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/versions"), &init).ok()?;
+    let response = fetch(&request).await.filter(|r| r.status() == 201)?;
+    text(&response).await.trim().parse().ok()
 }
 
 /// The story `id` as its version `n` kept it.

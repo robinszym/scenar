@@ -156,8 +156,8 @@ pub fn export_fountain(story: &Story) -> Result<(), JsValue> {
 
 /// Downloads the script as a PDF in the standard format, `<title>.pdf`,
 /// `subtitle` under the title on its first page.
-pub fn export_pdf(story: &Story, subtitle: &str) -> Result<(), JsValue> {
-    let bytes = js_sys::Uint8Array::from(scenar::pdf::pdf(story, subtitle).as_slice());
+pub fn export_pdf(story: &Story, subtitle: &str, revised: &std::collections::HashSet<u64>) -> Result<(), JsValue> {
+    let bytes = js_sys::Uint8Array::from(scenar::pdf::pdf(story, subtitle, revised).as_slice());
     save_blob(&js_sys::Array::of1(&bytes).into(), "application/pdf", &format!("{}.pdf", file_stem(&story.title)))
 }
 

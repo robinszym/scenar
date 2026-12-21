@@ -117,6 +117,21 @@ pub struct Story {
     /// The choices of variants kept under a name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub branches: Vec<Branch>,
+    /// The pages as they were numbered once locked, if they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock: Option<Lock>,
+}
+
+/// Locked pages, as a production numbers them: each keeps its number, what
+/// grows past it goes on A pages (`12A`), and what shrinks away leaves its
+/// number on the page before (`12-13`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Lock {
+    /// The version kept when the pages were locked: revisions are marked
+    /// against it.
+    pub version: u32,
+    /// The block opening each page after the first, with its number.
+    pub pages: Vec<(u64, u32)>,
 }
 
 /// A choice of variants across the story, under a name.
@@ -202,6 +217,7 @@ impl Story {
             acts: Vec::new(),
             reviews: Vec::new(),
             branches: Vec::new(),
+            lock: None,
         };
         story.add(None, None);
         story
@@ -566,6 +582,7 @@ mod tests {
             acts: vec![node(1, vec![node(2, vec![beat(3), beat(4)]), node(5, vec![beat(6)])]), node(7, vec![])],
             reviews: vec![],
             branches: vec![],
+            lock: None,
         }
     }
 

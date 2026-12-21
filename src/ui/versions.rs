@@ -93,8 +93,35 @@ pub fn Versions() -> impl IntoView {
             <div class="tree">{rows}</div>
         </section>
         {branches(st)}
+        {lock(st)}
     }
     .into_any()
+}
+
+/// Locking the pages, for a production: their numbers hold from then on,
+/// and what is revised since is starred in the PDF.
+fn lock(st: State) -> impl IntoView {
+    let locked = move || st.story.with(|s| s.lock.as_ref().map(|l| l.version));
+    let unlock = move |_| {
+        if storage::confirm("Déverrouiller les pages ? Elles seront renumérotées 1, 2, 3…") {
+            st.edit(|s| s.lock = None);
+        }
+    };
+    view! {
+        <section>
+            <h3 class="heading">"Pages"</h3>
+            {move || match locked() {
+                None => view! {
+                    <p class="hint">"Une fois le tournage préparé, verrouille les pages : chacune garde son numéro, ce qui s'ajoute va sur des pages 12A, 12B, et les révisions sont marquées d'une * dans le PDF."</p>
+                    <button class="btn" on:click=move |_| st.lock_pages()>"Verrouiller les pages"</button>
+                }.into_any(),
+                Some(v) => view! {
+                    <p class="hint">{format!("Pages verrouillées depuis v{v} : les révisions depuis sont marquées d'une * dans le PDF.")}</p>
+                    <button class="btn" on:click=unlock>"Déverrouiller"</button>
+                }.into_any(),
+            }}
+        </section>
+    }
 }
 
 /// The branches: choices of variants kept under a name, to look at or to

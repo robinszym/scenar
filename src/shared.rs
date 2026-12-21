@@ -20,7 +20,8 @@
 //! whatever is written around it.
 //!
 //! The branches are the root map `branches`, from each one's id to its
-//! `name` and `picks`, the ids of its variants joined by commas.
+//! `name` and `picks`, the ids of its variants joined by commas. The root
+//! map `meta` holds `lock`, the locked pages as JSON, if they are.
 
 use std::collections::{HashMap, HashSet};
 
@@ -94,6 +95,7 @@ pub struct Shared {
     nodes: MapRef,
     reviews: MapRef,
     branches: MapRef,
+    meta: MapRef,
 }
 
 /// A block as the document holds it.
@@ -141,7 +143,8 @@ impl Shared {
         let nodes = doc.get_or_insert_map("nodes");
         let reviews = doc.get_or_insert_map("reviews");
         let branches = doc.get_or_insert_map("branches");
-        Shared { doc, title, nodes, reviews, branches }
+        let meta = doc.get_or_insert_map("meta");
+        Shared { doc, title, nodes, reviews, branches, meta }
     }
 
     /// A new document that holds `story`.
@@ -218,7 +221,11 @@ impl Shared {
             .collect();
         branches.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
         let acts = build(&below, None, 0);
-        Story { format: FORMAT, title: self.title.get_string(&txn), acts, reviews, branches }
+        let lock = match self.meta.get(&txn, "lock") {
+            Some(Out::Any(yrs::Any::String(s))) => serde_json::from_str(&s).ok(),
+            _ => None,
+        };
+        Story { format: FORMAT, title: self.title.get_string(&txn), acts, reviews, branches, lock }
     }
 
     /// Makes the document hold `story`, by the fewest changes: blocks gone
@@ -359,6 +366,16 @@ impl Shared {
             if was.at != r.at {
                 map.insert(&mut txn, "at", r.at);
             }
+        }
+        let lock = story.lock.as_ref().map(|l| serde_json::to_string(l).expect("a lock serializes"));
+        let was = match self.meta.get(&txn, "lock") {
+            Some(Out::Any(yrs::Any::String(s))) => Some(s.to_string()),
+            _ => None,
+        };
+        match (was == lock, lock) {
+            (true, _) => {}
+            (false, Some(lock)) => _ = self.meta.insert(&mut txn, "lock", lock),
+            (false, None) => _ = self.meta.remove(&mut txn, "lock"),
         }
         let gone: Vec<String> = self
             .branches
@@ -614,11 +631,13 @@ mod tests {
         let scene = story.acts[0].children[0].id;
         let v = story.add_variant(scene).unwrap();
         story.branches.push(Branch { id: 9, name: "Fin sombre".into(), picks: vec![v] });
+        story.lock = Some(crate::model::Lock { version: 2, pages: vec![(v, 3)] });
         let (a, b) = pair(&story);
         assert_eq!(a.read(), story);
         assert_eq!(b.read(), story);
         story.show_variant(scene);
         story.branches.clear();
+        story.lock = None;
         a.write(&story);
         assert_eq!(a.read(), story);
     }

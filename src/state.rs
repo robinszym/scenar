@@ -139,7 +139,7 @@ pub struct State {
     /// The living beats, in the order the engine numbers them.
     pub beats: Memo<Vec<u64>>,
     /// The blocks that open a page of the screenplay, with its number.
-    pub pages: Memo<Vec<(u64, usize)>>,
+    pub pages: Memo<Vec<(u64, String)>>,
     pub analysis: Memo<Analysis>,
     /// The selection: the selected block if it lives, else the first
     /// scene, then the blocks that hold it, up to its act.
@@ -177,7 +177,12 @@ impl State {
         let live = Memo::new(move |_| story.with(Story::live));
         let beats: Memo<Vec<u64>> =
             Memo::new(move |_| live.with(|l| l.iter().filter(|n| n.level == Level::Beat).map(|n| n.id).collect()));
-        let pages = Memo::new(move |_| story.with(|s| scenar::fountain::page_starts(scenar::fountain::blocks(s))));
+        let pages = Memo::new(move |_| {
+            story.with(|s| {
+                let locked = s.lock.as_ref().map_or(&[][..], |l| &l.pages);
+                scenar::fountain::page_starts(scenar::fountain::blocks(s), locked)
+            })
+        });
         let analysis = Memo::new(move |_| {
             story.with(|s| {
                 beats.with(|b| engine::analyze(b.iter().map(|&id| s.find(id).map_or("", |n| n.text.as_str()))))
@@ -326,10 +331,44 @@ impl State {
     pub fn save_version(&self, name: String) {
         let (Some(id), st) = (self.link, *self) else { return };
         leptos::task::spawn_local(async move {
-            if link::save_version(id, &name).await {
+            if link::save_version(id, &name).await.is_some() {
                 st.load_versions(true);
             } else {
                 storage::alert("La version n'a pas pu être gardée.");
+            }
+        });
+    }
+
+    /// Locks the pages as they are numbered now, keeping a version to mark
+    /// revisions against.
+    pub fn lock_pages(&self) {
+        let (Some(id), st) = (self.link, *self) else { return };
+        leptos::task::spawn_local(async move {
+            let Some(version) = link::save_version(id, "Pages verrouillées").await else {
+                storage::alert("La version n'a pas pu être gardée.");
+                return;
+            };
+            let pages = st.pages.get_untracked().into_iter().filter_map(|(b, n)| Some((b, n.parse().ok()?))).collect();
+            st.edit(|s| s.lock = Some(scenar::model::Lock { version, pages }));
+            st.load_versions(true);
+        });
+    }
+
+    /// Downloads the script as a PDF; with locked pages, the beats revised
+    /// since are starred.
+    pub fn export_pdf(&self) {
+        let st = *self;
+        leptos::task::spawn_local(async move {
+            let lock = st.story.with_untracked(|s| s.lock.as_ref().map(|l| l.version));
+            let then = match (lock, st.link) {
+                (Some(n), Some(id)) => link::version(id, n).await,
+                _ => None,
+            };
+            let revised = st.story.with_untracked(|now| {
+                then.map_or_else(Default::default, |then| scenar::diff::changes(&then, now).beats.into_keys().collect())
+            });
+            if st.story.with_untracked(|s| storage::export_pdf(s, &st.edition(), &revised)).is_err() {
+                storage::alert("L'export PDF a échoué.");
             }
         });
     }
