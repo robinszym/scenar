@@ -24,13 +24,16 @@ en temps réel, grâce au CRDT Yrs.
 ```
 cargo test --workspace   # le moteur, le modèle, le document partagé, le serveur
 trunk serve              # la page seule, http://localhost:8091
-~/git/rtx/geiger/deploy scenar   # publie sur https://scenar.geiger.ink
 ```
 
-En production, Caddy sert `dist/` (toute adresse inconnue rend
-`index.html`) et passe `/api/*` à `scenar-server`, un conteneur sans réseau
-du compte `geiger` qui sert la socket que systemd lui passe (scénarios dans
-`~geiger/data/scenar/` ; voir `~/git/rtx/geiger`).
+En production, sur scenar.cheapmo.ch, un seul conteneur (`Dockerfile`) sert
+la page et `/api/*` : `scenar-server` sur 127.0.0.1:12011, derrière Caddy,
+les scénarios dans `data/`. Les comptes passent par login.cheapmo.ch (OIDC,
+`OIDC_CLIENT_SECRET` dans `.env`). Pour publier :
+
+```
+ssh doek@cheapmo.ch 'cd ~/scenar.cheapmo.ch && git pull && docker compose build && docker compose up -d'
+```
 
 ## Licence
 

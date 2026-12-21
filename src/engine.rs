@@ -24,15 +24,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// The past participle that says what the beat does with the element.
-    pub fn verb(self) -> &'static str {
-        match self {
-            Kind::Setup => "déclaré",
-            Kind::Mention => "mentionné",
-            Kind::Payoff => "payé",
-        }
-    }
-
     pub fn symbol(self) -> &'static str {
         match self {
             Kind::Setup => "▲",

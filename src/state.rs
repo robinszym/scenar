@@ -300,10 +300,20 @@ impl State {
                         }
                     });
                 }
+                // Copies the story to this browser once typing pauses, not
+                // on every key: encoding it all costs as it grows.
+                let pending = StoredValue::new(None::<leptos::leptos_dom::helpers::TimeoutHandle>);
                 Effect::new(move |_| {
                     if !reader {
                         story.with(|s| storage::remember(id, &s.title));
-                        link::keep(st);
+                        if let Some(h) = pending.get_value() {
+                            h.clear();
+                        }
+                        let h = leptos::leptos_dom::helpers::set_timeout_with_handle(
+                            move || link::keep(st),
+                            std::time::Duration::from_secs(1),
+                        );
+                        pending.set_value(h.ok());
                     }
                 })
             }
@@ -368,7 +378,7 @@ impl State {
             if link::save_version(id, &name).await.is_some() {
                 st.load_versions(true);
             } else {
-                storage::alert("La version n'a pas pu être gardée.");
+                storage::alert("La version n'a pas pu être gardée (pas de réseau, ou déjà 100 versions).");
             }
         });
     }
@@ -379,7 +389,7 @@ impl State {
         let (Some(id), st) = (self.link, *self) else { return };
         leptos::task::spawn_local(async move {
             let Some(version) = link::save_version(id, "Pages verrouillées").await else {
-                storage::alert("La version n'a pas pu être gardée.");
+                storage::alert("La version n'a pas pu être gardée (pas de réseau, ou déjà 100 versions).");
                 return;
             };
             let pages = st.pages.get_untracked().into_iter().filter_map(|(b, n)| Some((b, n.parse().ok()?))).collect();

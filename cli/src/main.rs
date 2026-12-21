@@ -42,7 +42,7 @@ fn main() -> ExitCode {
 }
 
 /// The address of the story's document on its server, from its link, such
-/// as `https://scenar.geiger.ink/k3PqZ8mWv2LxR7aT`.
+/// as `https://scenar.cheapmo.ch/k3PqZ8mWv2LxR7aT`.
 fn doc_url(link: &str) -> Result<String, String> {
     let link = link.trim().trim_end_matches('/');
     let (origin, id) = link.rsplit_once('/').ok_or("lien sans identifiant")?;

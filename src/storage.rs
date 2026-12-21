@@ -173,7 +173,7 @@ pub fn path() -> String {
     window().location().pathname().unwrap_or_default()
 }
 
-/// The address of the page's server, such as `https://scenar.geiger.ink`.
+/// The address of the page's server, such as `https://scenar.cheapmo.ch`.
 pub fn origin() -> String {
     window().location().origin().unwrap_or_default()
 }

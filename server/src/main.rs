@@ -1,4 +1,4 @@
-//! scenar-server: the shared stories of scenar.geiger.ink.
+//! scenar-server: the shared stories of scenar.cheapmo.ch.
 //!
 //! `POST /api/stories` keeps a new story, sent as a Yrs update, under a
 //! fresh random id and answers that id. `GET /api/stories/{id}` says whether
@@ -7,7 +7,7 @@
 //! [`room`]). `GET /api/stories/{id}/doc` answers the whole story as a Yrs
 //! update, and `POST` to it merges one and passes it on to the browsers: the
 //! way a tool without a WebSocket, such as the `scenar` command, edits it. Limits: 2 MiB a story, 20 new stories an hour from one
-//! address; nothing expires.
+//! address, 100 versions a story; nothing expires.
 //!
 //! With `OIDC_CLIENT_SECRET` set, people sign in through login.cheapmo.ch
 //! (see [`login`]): creating a story then needs it, the story is theirs,
@@ -44,6 +44,8 @@ use room::Rooms;
 
 /// The most a story may weigh, as the update that recreates it.
 pub const MAX_BYTES: usize = 2 << 20;
+/// The most versions a story keeps: each may weigh [`MAX_BYTES`].
+const MAX_VERSIONS: usize = 100;
 /// New stories from one address within [`WINDOW`].
 const MAX_NEW: usize = 20;
 const WINDOW: Duration = Duration::from_secs(3600);
@@ -394,6 +396,9 @@ async fn save_version(State(app): State<App>, Path(id): Path<String>, headers: H
     let room = room.lock().await;
     let list = app.data.join(format!("{id}.versions"));
     let n = tokio::fs::read_to_string(&list).await.map_or(0, |l| l.lines().count()) + 1;
+    if n > MAX_VERSIONS {
+        return (StatusCode::INSUFFICIENT_STORAGE, "too many versions").into_response();
+    }
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let line = serde_json::json!({ "n": n, "name": name.trim(), "at": at, "by": by }).to_string() + "\n";
     let kept = async {
@@ -532,6 +537,40 @@ mod tests {
         assert!(!take(&path, "mario").await.unwrap());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "robin");
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_review_token_opens_the_version_its_link_points_at() {
+        let data = std::env::temp_dir().join(format!("scenar-review-{}", std::process::id()));
+        std::fs::create_dir_all(&data).unwrap();
+        let id = fresh_id();
+        std::fs::write(data.join(format!("{id}.ydoc")), "").unwrap();
+        std::fs::write(data.join(format!("{id}.v1.ydoc")), "").unwrap();
+        let app = App {
+            rooms: Rooms::new(data.clone()),
+            data: Arc::new(data.clone()),
+            created: Default::default(),
+            login: None,
+        };
+        let point = |body: &'static str| {
+            let app = app.clone();
+            let id = id.clone();
+            async move {
+                let r = review_link(State(app), Path(id), Bytes::from(body)).await;
+                let status = r.status();
+                (status, String::from_utf8(axum::body::to_bytes(r.into_body(), 1024).await.unwrap().to_vec()).unwrap())
+            }
+        };
+        let (status, token) = point("1").await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(reviewed(&app, &token).await, Some((format!("{id}.v1"), Some(1))));
+        let (status, again) = point("").await;
+        assert_eq!((status, &again), (StatusCode::OK, &token), "one link per story, repointed");
+        assert_eq!(reviewed(&app, &token).await, Some((id.clone(), None)));
+        assert_eq!(point("2").await.0, StatusCode::NOT_FOUND, "no such version");
+        assert_eq!(review_unlink(State(app.clone()), Path(id.clone())).await, StatusCode::NO_CONTENT);
+        assert_eq!(reviewed(&app, &token).await, None);
+        std::fs::remove_dir_all(data).unwrap();
     }
 
     #[tokio::test]
