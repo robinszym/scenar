@@ -190,9 +190,8 @@ impl Room {
             return false;
         }
         let after = doc.read();
-        after.title == before.title
-            && after.acts == before.acts
-            && before.reviews.iter().all(|r| after.reviews.contains(r))
+        let without = |s: &scenar::model::Story| scenar::model::Story { reviews: Vec::new(), ..s.clone() };
+        without(&after) == without(&before) && before.reviews.iter().all(|r| after.reviews.contains(r))
     }
 
     fn send_others(&self, from: u64, bytes: &[u8]) {
@@ -347,5 +346,17 @@ mod tests {
         let mut rewritten = reader.read();
         rewritten.title = "Autre".into();
         assert!(!room.only_comments(&reader.write(&rewritten).unwrap()));
+
+        let reader = Shared::default();
+        reader.apply(&server.encode()).unwrap();
+        let mut branched = reader.read();
+        branched.branches.push(scenar::model::Branch { id: 1, name: "b".into(), picks: vec![beat] });
+        assert!(!room.only_comments(&reader.write(&branched).unwrap()), "nor a branch");
+
+        let reader = Shared::default();
+        reader.apply(&server.encode()).unwrap();
+        let mut unlocked = reader.read();
+        unlocked.lock = Some(scenar::model::Lock { version: 1, pages: vec![] });
+        assert!(!room.only_comments(&reader.write(&unlocked).unwrap()), "nor the lock");
     }
 }

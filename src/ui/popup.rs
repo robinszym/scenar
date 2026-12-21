@@ -70,7 +70,7 @@ fn menu(st: State, id: u64) -> AnyView {
     if let Some(child) = level.child() {
         items.push((format!("+ Ajouter {} à la fin", child.indefinite()), Box::new(move || add(Some(id), None))));
     }
-    if level == Level::Scene {
+    if level == Level::Scene && !st.reader {
         items.push((
             "⑂ Créer une variante".into(),
             Box::new(move || {

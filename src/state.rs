@@ -161,7 +161,9 @@ impl State {
             None => Shared::of(&storage::load().unwrap_or_else(scenar::example::kerlaz)),
             Some(id) => {
                 let shared = Shared::default();
-                if let Some(copy) = storage::copy_of(id) {
+                // A reader keeps no copy: the version their link opens can
+                // change, and an older copy would show them other text.
+                if let Some(copy) = storage::copy_of(id).filter(|_| !reader) {
                     _ = shared.apply(&copy);
                 }
                 shared
@@ -301,8 +303,8 @@ impl State {
                 Effect::new(move |_| {
                     if !reader {
                         story.with(|s| storage::remember(id, &s.title));
+                        link::keep(st);
                     }
-                    link::keep(st);
                 })
             }
         };
@@ -413,8 +415,7 @@ impl State {
         if self.reader {
             // A reader comments; the story stays as it is.
             let was = self.story.get_untracked();
-            next.title = was.title;
-            next.acts = was.acts;
+            next = Story { reviews: next.reviews, ..was.clone() };
             next.reviews.retain(|r| !was.reviews.iter().any(|w| w.id == r.id) || was.reviews.contains(r));
             for w in was.reviews {
                 if !next.reviews.iter().any(|r| r.id == w.id) {

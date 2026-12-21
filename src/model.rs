@@ -14,6 +14,8 @@
 //! The JSON of a [`Story`] is the file format, for the browser's storage as
 //! for export and import.
 
+use std::collections::{HashMap, HashSet};
+
 use serde::{Deserialize, Serialize};
 
 /// The version of the file format this code writes and reads.
@@ -405,15 +407,44 @@ impl Story {
 
     /// The living blocks, in story order: each before its children.
     pub fn live(&self) -> Vec<Live> {
-        fn walk(nodes: &[Node], depth: usize, parent: Option<u64>, prefix: &str, out: &mut Vec<Live>) {
-            for (number, n) in nodes.iter().filter(|n| n.counts()).enumerate().map(|(i, n)| (i + 1, n)) {
+        fn walk(
+            nodes: &[Node],
+            depth: usize,
+            parent: Option<u64>,
+            prefix: &str,
+            shadowed: &HashSet<u64>,
+            out: &mut Vec<Live>,
+        ) {
+            let living = nodes.iter().filter(|n| n.counts() && !shadowed.contains(&n.id));
+            for (number, n) in living.enumerate().map(|(i, n)| (i + 1, n)) {
                 let label = if depth == 0 { roman(number) } else { format!("{prefix}.{number}") };
                 out.push(Live { id: n.id, level: Level::of_depth(depth), parent, number, label: label.clone() });
-                walk(&n.children, depth + 1, Some(n.id), &label, out);
+                walk(&n.children, depth + 1, Some(n.id), &label, shadowed, out);
             }
         }
         let mut out = Vec::new();
-        walk(&self.acts, 0, None, "", &mut out);
+        walk(&self.acts, 0, None, "", &self.shadowed(), &mut out);
+        out
+    }
+
+    /// The variants not hidden that do not count all the same: when two
+    /// people show two variants of a scene at once, both end up shown, and
+    /// only the first, as [`Story::variants`] orders them, stands.
+    pub fn shadowed(&self) -> HashSet<u64> {
+        let mut groups: HashMap<u64, Vec<&Node>> = HashMap::new();
+        let mut by_id: HashMap<u64, &Node> = HashMap::new();
+        for n in self.subtree_all() {
+            by_id.insert(n.id, n);
+            if let Some(first) = n.of {
+                groups.entry(first).or_default().push(n);
+            }
+        }
+        let mut out = HashSet::new();
+        for (first, variants) in groups {
+            let mut shown = by_id.get(&first).into_iter().copied().chain(variants).filter(|n| !n.hidden);
+            shown.next();
+            out.extend(shown.map(|n| n.id));
+        }
         out
     }
 
@@ -458,7 +489,7 @@ impl Story {
         let path = self.path(id)?;
         let (&i, parent) = path.split_last()?;
         self.list_mut(parent).insert(i + 1, copy);
-        self.find_mut(id)?.hidden = true;
+        self.hide_all_but(new);
         Some(new)
     }
 
@@ -486,9 +517,17 @@ impl Story {
         node.hidden = false;
         let path = self.path(shown).expect("the variant shown");
         let (&i, parent) = path.split_last().expect("a path is never empty");
-        let list = self.list_mut(parent);
-        list.insert(i + 1, node);
-        list[i].hidden = true;
+        self.list_mut(parent).insert(i + 1, node);
+        self.hide_all_but(id);
+    }
+
+    /// Hides every variant of the scene of `id` but `id`.
+    fn hide_all_but(&mut self, id: u64) {
+        for v in self.variants(id).into_iter().filter(|&v| v != id) {
+            if let Some(n) = self.find_mut(v) {
+                n.hidden = true;
+            }
+        }
     }
 
     /// Shows each of the variants `picks` that is still there.

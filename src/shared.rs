@@ -673,6 +673,30 @@ mod tests {
     }
 
     #[test]
+    fn a_scene_shows_one_variant_when_two_people_switch_it_at_once() {
+        let mut story = crate::example::kerlaz();
+        let scene = story.acts[0].children[0].id;
+        let v2 = story.add_variant(scene).unwrap();
+        let v3 = story.add_variant(v2).unwrap();
+        let (a, b) = pair(&story);
+        let (mut sa, mut sb) = (a.read(), b.read());
+        sa.show_variant(scene);
+        sb.show_variant(v2);
+        a.write(&sa);
+        b.write(&sb);
+        exchange(&a, &b);
+        let now = a.read();
+        let shown: Vec<u64> = now.live().iter().map(|l| l.id).filter(|id| [scene, v2, v3].contains(id)).collect();
+        assert_eq!(shown.len(), 1, "one variant stands: {shown:?}");
+        assert_eq!(now.picks(), shown);
+        // Switching again leaves one not hidden, for all.
+        let mut fixed = now.clone();
+        fixed.show_variant(v3);
+        let open: Vec<u64> = [scene, v2, v3].into_iter().filter(|&v| !fixed.find(v).unwrap().hidden).collect();
+        assert_eq!(open, [v3]);
+    }
+
+    #[test]
     fn a_block_moved_by_two_lands_in_one_place() {
         let story = crate::example::kerlaz();
         let (a, b) = pair(&story);

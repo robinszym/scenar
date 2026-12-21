@@ -155,14 +155,14 @@ fn variants(st: State, id: u64) -> impl IntoView {
                 .map(|(v, name)| {
                     if v != id {
                         return view! {
-                            <button class="chip" title="Voir cette variante à sa place" on:click=move |_| {
+                            <button class="chip" disabled=st.reader title="Voir cette variante à sa place" on:click=move |_| {
                                 st.edit(|s| s.show_variant(v));
                                 st.reveal(v);
                             }>{name}</button>
                         }
                         .into_any();
                     }
-                    if st.story.with_untracked(|s| s.find(id).is_some_and(|n| n.of.is_none())) {
+                    if st.reader || st.story.with_untracked(|s| s.find(id).is_some_and(|n| n.of.is_none())) {
                         return view! { <span class="chip on">{name}</span> }.into_any();
                     }
                     view! {
@@ -176,11 +176,13 @@ fn variants(st: State, id: u64) -> impl IntoView {
                 <div class="variants">
                     <span class="mute">"Variantes"</span>
                     {chips}
-                    <button class="chip" title="Une autre façon d'écrire cette scène" on:click=move |_| {
-                        if let Some(v) = st.edit(|s| s.branch_off(id)) {
-                            st.reveal(v);
-                        }
-                    }>"+"</button>
+                    {(!st.reader).then(|| view! {
+                        <button class="chip" title="Une autre façon d'écrire cette scène" on:click=move |_| {
+                            if let Some(v) = st.edit(|s| s.branch_off(id)) {
+                                st.reveal(v);
+                            }
+                        }>"+"</button>
+                    })}
                 </div>
             }
         })

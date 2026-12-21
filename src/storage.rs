@@ -33,9 +33,21 @@ pub fn load() -> Option<Story> {
     Story::from_json(&local()?.get_item(STORY_KEY).ok()??).ok()
 }
 
+/// Keeps the draft, making room if need be; says so, once, when the
+/// browser has none left for it.
 pub fn save(story: &Story) {
-    if let Some(s) = local() {
-        let _ = s.set_item(STORY_KEY, &story.to_json());
+    thread_local! {
+        static WARNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    let json = story.to_json();
+    let kept = set(STORY_KEY, &json) || {
+        drop_copies("");
+        set(STORY_KEY, &json)
+    };
+    if !kept && !WARNED.replace(true) {
+        alert(
+            "Le brouillon n'a pas pu être enregistré dans ce navigateur : il n'y a plus de place. Sauve-le sur un lien (Fichier) ou exporte-le pour ne pas le perdre.",
+        );
     }
 }
 
@@ -43,16 +55,15 @@ fn get(key: &str) -> Option<String> {
     local()?.get_item(key).ok().flatten()
 }
 
-fn set(key: &str, value: &str) {
-    if let Some(s) = local() {
-        let _ = s.set_item(key, value);
-    }
+/// Stores `value` under `key`; whether it fit.
+fn set(key: &str, value: &str) -> bool {
+    local().is_some_and(|s| s.set_item(key, value).is_ok())
 }
 
 /// This browser's copy of the shared story `id`, as the update that
 /// recreates it.
 pub fn copy_of(id: &str) -> Option<Vec<u8>> {
-    STANDARD.decode(get(&format!("scenar.link.{id}"))?).ok()
+    STANDARD.decode(get(&format!("{COPY_PREFIX}{id}"))?).ok()
 }
 
 /// Whether the story `id` was to be saved to the account once signed in;
@@ -73,7 +84,31 @@ pub fn claim_after_sign_in(id: &str) {
 const CLAIM_KEY: &str = "scenar.claim";
 
 pub fn keep_copy(id: &str, update: &[u8]) {
-    set(&format!("scenar.link.{id}"), &STANDARD.encode(update));
+    let (key, value) = (format!("{COPY_PREFIX}{id}"), STANDARD.encode(update));
+    if !set(&key, &value) {
+        drop_copies(id);
+        set(&key, &value);
+    }
+}
+
+const COPY_PREFIX: &str = "scenar.link.";
+/// How many of the latest links keep a copy here: the others are on the server.
+const COPIES: usize = 10;
+
+/// Forgets the copies of all but the latest links and `id`, so that they
+/// leave room for the draft.
+fn drop_copies(id: &str) {
+    let Some(s) = local() else { return };
+    let latest: Vec<String> = links().into_iter().take(COPIES).map(|l| l.id).collect();
+    let keys: Vec<String> = (0..s.length().unwrap_or(0)).filter_map(|i| s.key(i).ok().flatten()).collect();
+    for key in keys {
+        if let Some(other) = key.strip_prefix(COPY_PREFIX)
+            && other != id
+            && !latest.iter().any(|l| l == other)
+        {
+            _ = s.remove_item(&key);
+        }
+    }
 }
 
 /// A shared link this browser opened, with the title its story had.
@@ -95,7 +130,12 @@ pub fn remember(id: &str, title: &str) {
     match links.iter_mut().find(|l| l.id == id) {
         Some(l) if l.title == title => return,
         Some(l) => l.title = title.to_string(),
-        None => links.insert(0, Link { id: id.to_string(), title: title.to_string() }),
+        None => {
+            links.insert(0, Link { id: id.to_string(), title: title.to_string() });
+            set(LINKS_KEY, &serde_json::to_string(&links).expect("links serialize"));
+            drop_copies(id);
+            return;
+        }
     }
     set(LINKS_KEY, &serde_json::to_string(&links).expect("links serialize"));
 }

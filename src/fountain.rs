@@ -360,9 +360,10 @@ pub fn page_starts(blocks: impl IntoIterator<Item = (u64, usize, bool)>, locked:
 /// one; escape them if it matters.
 pub fn to_fountain(story: &Story) -> String {
     let mut out = format!("Title: {}\n\n", story.title);
+    let shadowed = story.shadowed();
     for act in story.acts.iter().filter(|n| n.counts()) {
         out += &format!("# {}\n\n", act.title);
-        for scene in act.children.iter().filter(|n| n.counts()) {
+        for scene in act.children.iter().filter(|n| n.counts() && !shadowed.contains(&n.id)) {
             let forced = if scene_heading(&scene.title).is_some_and(|h| h == scene.title) { "" } else { "." };
             out += &format!("{forced}{}\n\n", scene.title);
             for beat in scene.children.iter().filter(|n| n.counts() && !n.text.trim().is_empty()) {
