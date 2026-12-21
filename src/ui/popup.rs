@@ -5,7 +5,7 @@
 use leptos::prelude::*;
 use scenar::model::Side;
 
-use super::{panel::Panel, timeline::Timeline};
+use super::timeline::Timeline;
 use crate::state::{Anchor, Popup, State};
 use crate::storage;
 
@@ -17,7 +17,6 @@ pub fn Popups() -> impl IntoView {
             let (kind, body) = match popup {
                 Popup::Menu(id) => ("menu", menu(st, id)),
                 Popup::Bin => ("bin", bin(st).into_any()),
-                Popup::Panel => ("wide", view! { <Panel/> }.into_any()),
                 Popup::Timeline => ("wide chapters", view! { <Timeline/> }.into_any()),
             };
             view! {

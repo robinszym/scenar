@@ -23,7 +23,7 @@ use leptos::task::spawn_local;
 
 use scenar::shared::Field;
 
-use crate::state::{Anchor, Popup, State, Tab};
+use crate::state::{Popup, State, Tab};
 use crate::storage;
 
 /// The `⋯` button that opens the actions of the block `id`.
@@ -45,17 +45,20 @@ fn more(st: State, id: u64) -> impl IntoView {
     }
 }
 
-/// The width of the script's page at full size: 60em of 17px, as the
-/// stylesheet sets `.pages`.
-const PAGE_PX: f64 = 60.0 * 17.0;
-
 #[component]
 pub fn App() -> impl IntoView {
     let st = State::new();
     provide_context(st);
     let _escape = window_event_listener(leptos::ev::keydown, move |ev| {
         if ev.key() == "Escape" {
-            st.close_popup();
+            // The nearest first: a popup, then the panel, then the menu.
+            if st.popup.with_untracked(Option::is_some) {
+                st.close_popup();
+            } else if st.panel.get_untracked() {
+                st.panel.set(false);
+            } else {
+                st.menu.set(false);
+            }
         }
         tools::on_key(st, &ev);
     });
@@ -70,47 +73,11 @@ pub fn App() -> impl IntoView {
             input.set_value("");
         });
     };
-    let warnings = move || st.analysis.with(|a| a.warnings.len());
-    // Each side column folds to a strip, and stays so in this browser.
-    let (side_folded, panel_folded) = (RwSignal::new(storage::folded("side")), RwSignal::new(storage::folded("panel")));
-    let fold = move |which: &'static str, s: RwSignal<bool>| {
-        move |_| {
-            s.update(|f| *f = !*f);
-            storage::set_folded(which, s.get_untracked());
-        }
-    };
-    // Where the page would not fit beside it at full size, the side column
-    // folds first; the page only shrinks after. `peek` opens it there anyway.
-    let width = RwSignal::new(storage::viewport().0);
-    let _resize = window_event_listener(leptos::ev::resize, move |_| width.set(storage::viewport().0));
-    let narrow = move || {
-        let w = width.get();
-        let side = (0.12 * w).clamp(220.0, 360.0);
-        let panel = match (w >= 1400.0, panel_folded.get()) {
-            (false, _) => 0.0,
-            (true, true) => 36.0,
-            (true, false) => (0.18 * w).clamp(300.0, 900.0),
-        };
-        w >= 900.0 && w - side - panel < PAGE_PX
-    };
-    let peek = RwSignal::new(false);
-    let side_shut = move || if narrow() { !peek.get() } else { side_folded.get() };
-    let side_click = move |ev| {
-        if narrow() {
-            peek.update(|p| *p = !*p);
-        } else {
-            fold("side", side_folded)(ev);
-        }
-    };
     view! {
-        <div class="app" class:reading=st.reader class:fold-side=side_shut class:fold-panel=panel_folded>
+        <div class="app" class:reading=st.reader class:menu-out=st.menu class:panel-out=st.panel>
             <header class="topbar">
-                <button class="btn" title="Le panneau" on:click=move |ev| st.toggle_popup(Popup::Panel, &ev)>
-                    {move || match warnings() {
-                        0 => "Panneau".to_string(),
-                        n => format!("Panneau · {n}"),
-                    }}
-                </button>
+                <button class="btn burger" title="Le menu" aria-expanded=move || st.menu.get().to_string()
+                    on:click=move |_| st.menu.update(|m| *m = !*m)>"☰"</button>
                 <span class="logo">"Scenar"</span>
                 <span class="end">
                     {timeline::who(st)}
@@ -120,10 +87,7 @@ pub fn App() -> impl IntoView {
                 </span>
             </header>
             <nav class="side">
-                <button class="fold" title=move || if side_shut() { "Déplier" } else { "Replier" }
-                    on:click=side_click>{move || if side_shut() { "›" } else { "‹" }}</button>
-                <div class="logo">"Scenar"</div>
-                {timeline::who(st)}
+                <button class="close" title="Fermer" on:click=move |_| st.menu.set(false)>"×"</button>
                 <div class="side-tabs">
                     // Insérer is no tab here: its tools stay in view below.
                     {Tab::ALL
@@ -132,7 +96,7 @@ pub fn App() -> impl IntoView {
                         .map(|tab| {
                             view! {
                                 <button class="row link" class:sel=move || st.tab.get() == tab
-                                    on:click=move |ev| st.show_tab(tab, beside(&ev))>
+                                    on:click=move |_| st.show_tab(tab)>
                                     <span class="label">{tab.name()}</span>
                                     {(tab == Tab::Versions).then(|| versions::badge(st))}
                                 </button>
@@ -149,21 +113,13 @@ pub fn App() -> impl IntoView {
             <frieze::Frieze/>
             <script::Script/>
             <aside class="panel">
-                <button class="fold" title=move || if panel_folded.get() { "Déplier" } else { "Replier" }
-                    on:click=fold("panel", panel_folded)>{move || if panel_folded.get() { "‹" } else { "›" }}</button>
+                <button class="close" title="Fermer" on:click=move |_| st.panel.set(false)>"×"</button>
                 <panel::Panel/>
             </aside>
             <footer::Footer/>
         </div>
         <popup::Popups/>
     }
-}
-
-/// Where a popup opened from the side column goes: beside it, level with
-/// what was clicked, rather than over the column.
-fn beside(ev: &web_sys::Event) -> Anchor {
-    let a = Anchor::of(ev);
-    Anchor { left: a.right + 8.0, right: a.right + 8.0, top: a.top, bottom: a.top }
 }
 
 /// The file input that [Importer] opens, mounted with the page so that it

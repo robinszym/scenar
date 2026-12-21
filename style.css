@@ -15,7 +15,6 @@
   /* Sizes grow with the width, from a phone to an ultra-wide screen. */
   --ui: clamp(12.5px, calc(0.18vw + 10.5px), 16px);
   --pad: clamp(14px, 2.2vw, 56px);
-  --side-w: clamp(220px, 12vw, 360px);
   --arc-h: clamp(34px, 3.2vw, 90px);
   color-scheme: light;
 }
@@ -56,24 +55,30 @@ input:focus, textarea:focus { outline: none; }
 .drop-into { box-shadow: inset 0 0 0 1px var(--blue); }
 
 /* The columns */
+/* One layout at every width, to keep to the script: the bar, the frieze, the
+   page, the footer. The menu and the panel are drawers over the page, which
+   never moves for them. */
 .app {
   height: 100vh; height: 100dvh; display: grid;
-  grid-template-columns: var(--side-w) minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-areas: "side frieze" "side script" "side footer";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "topbar" "frieze" "script" "footer";
 }
-.topbar { display: none; }
-.side { grid-area: side; overflow: auto; padding: 28px 20px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+.topbar { grid-area: topbar; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.topbar > :first-child { justify-self: start; }
+.topbar .end { justify-self: end; display: flex; align-items: center; gap: 12px; }
+.burger { font-size: 1.2em; line-height: 1; }
+.side, .panel { position: fixed; top: 0; bottom: 0; z-index: 30; overflow: auto; background: var(--side); box-shadow: 0 0 24px rgb(0 0 0 / 0.12); transition: transform 0.18s ease; }
+.side { left: 0; width: min(300px, 85vw); padding: 44px 20px 28px; border-right: 1px solid var(--line); display: flex; flex-direction: column; transform: translateX(-105%); }
+.panel { right: 0; width: min(440px, 92vw); padding: 44px 24px 28px; border-left: 1px solid var(--line); transform: translateX(105%); }
+.app.menu-out .side, .app.panel-out .panel { transform: none; }
+.panel > .tabs { display: none; }
+.close { position: absolute; top: 8px; right: 10px; width: 1.6em; height: 1.6em; border: 0; border-radius: 3px; background: none; color: var(--mute); cursor: pointer; font: inherit; font-size: 1.3em; line-height: 1; }
+.close:hover { background: var(--tint); color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .side, .panel { transition: none; } }
 .frieze { grid-area: frieze; }
 .script { grid-area: script; }
 .footer { grid-area: footer; }
-.panel { display: none; }
-/* Folding a side column leaves a strip with the button that unfolds it. */
-.side, .panel { position: relative; }
-.fold { position: absolute; top: 6px; right: 6px; z-index: 2; width: 1.6em; height: 1.6em; border: 0; border-radius: 3px; background: none; color: var(--mute); cursor: pointer; font: inherit; line-height: 1; }
-.fold:hover { background: var(--tint); color: var(--ink); }
-.panel > .fold { right: auto; left: 6px; }
-.app.fold-side { --side-w: 2.2em; }
 /* Versions, as git shows them: a bar beside each beat changed since the
    version the script is set against, green when new, blue when rewritten,
    wider under the pointer; opened, the words gone and new under the beat. */
@@ -94,14 +99,9 @@ input:focus, textarea:focus { outline: none; }
 .version .mute { grid-column: 2; font-size: 0.8em; }
 /* A review link: read and comment, nothing to rearrange or insert. */
 .app.reading .side-insert, .app.reading .script .btn.add { display: none; }
-.app.fold-side .side { padding: 0; overflow: hidden; }
-.app.fold-side .side > :not(.fold) { display: none; }
-.app.fold-panel .panel { padding: 0; overflow: hidden; }
-.app.fold-panel .panel > :not(.fold) { display: none; }
 
 /* The timeline */
 .logo { color: var(--acc); font-size: 1.35em; }
-.side .signin { align-self: flex-start; margin-top: 8px; }
 .story-title { width: 100%; color: var(--mute); margin: 2px 0 18px; }
 .story-title:focus { color: var(--ink); }
 .tree { display: flex; flex-direction: column; }
@@ -156,9 +156,10 @@ a.row { color: inherit; text-decoration: none; }
    script has: one page fills it up to a comfortable size; once two pages
    fit, it is set in pages side by side, as many as fit. */
 .script { container: script / inline-size; min-height: 0; min-width: 0; }
-/* Like a word processor: the page keeps its lines whatever the window. Short of room
-   it shrinks whole, as a zoom does (60em: the page with its margins; PAGE_PX in ui/mod.rs). */
-.pages { height: 100%; overflow: auto; padding: 1.2em 1em 4em 0.4em; font-size: min(17px, 100cqi / 60); }
+/* Like a word processor: the page keeps its lines whatever the window. Short of
+   room it shrinks whole, as a zoom does (60em: the page with its margins), down
+   to 11px; below that it scrolls sideways rather than reflow. */
+.pages { height: 100%; overflow: auto; padding: 1.2em 1em 4em 0.4em; font-size: max(11px, min(17px, 100cqi / 60)); }
 /* The text column sits in the middle of the script, as on a screenplay
    page, while the margin on its right keeps room for the notes. */
 .act { border-left: 2px solid transparent; width: fit-content; margin: 0 auto; }
@@ -250,44 +251,8 @@ a.row { color: inherit; text-decoration: none; }
 .bin-item .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: line-through; color: var(--mute); }
 .bin-item .level { font-size: 0.8em; letter-spacing: 0.1em; text-transform: uppercase; }
 
-/* A phone: the script alone, the rest opening over it. */
-@media (max-width: 899px) {
-  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "topbar" "frieze" "script" "footer"; }
-  .topbar { grid-area: topbar; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
-  .topbar > :first-child { justify-self: start; }
-  .topbar .end { justify-self: end; display: flex; align-items: center; gap: 12px; }
-  .side { display: none; }
-  .arcs { display: none; }
-  .pages { font-size: 16px; padding: 1em 0.9em 3em 0; }
-  .act { width: auto; }
-  .beat { grid-template-columns: 2.6em minmax(0, 1fr); }
-  .screen > .character { padding-left: 12ch; }
-  .screen > .parenthetical { padding-left: 8ch; }
-  .screen > .dialogue { padding-left: 4ch; }
-  .notes { grid-column: 2; padding-top: 0.4em; }
-  .note { display: none; }
-  .beat:focus-within .note, .note.focused { display: block; }
-  .act-head { margin-left: calc(3.25em + 6px); }
-  .slug .grip { width: 3.25em; }
-  .script .btn.add { margin-left: 3.25em; }
-}
 
-/* A wide screen: the panel takes a column of its own, and the footer,
-   which only summed it up, goes. */
-@media (min-width: 1400px) {
-  .app.fold-panel { grid-template-columns: var(--side-w) minmax(0, 1fr) 2.2em; }
-  .app { grid-template-columns: var(--side-w) minmax(0, 1fr) clamp(300px, 18vw, 900px); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "side frieze panel" "side script panel"; }
-  .panel { grid-area: panel; display: block; overflow: auto; padding: 28px 24px; background: var(--side); border-left: 1px solid var(--line); }
-  .footer { display: none; }
-  .panel > .tabs { display: none; }
-}
 
-/* An ultra-wide screen: the script in pages side by side, and the panel
-   in two columns. */
-@media (min-width: 2400px) {
-  .panel { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 0 32px; }
-  .panel section + section { margin-top: 0; }
-}
 
 /* The tabs of the panel, and the writing tools in them. */
 .tabs { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 18px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }

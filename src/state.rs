@@ -17,9 +17,7 @@ pub enum Popup {
     /// The actions on a block.
     Menu(u64),
     Bin,
-    /// The panel, where no column shows it.
-    Panel,
-    /// The timeline, where no column shows it.
+    /// The acts and scenes, big, to jump to one.
     Timeline,
 }
 
@@ -135,6 +133,10 @@ pub struct State {
     pub popup: RwSignal<Option<(Popup, Anchor)>>,
     /// The tab the panel shows.
     pub tab: RwSignal<Tab>,
+    /// Whether the drawers are out: the menu on the left, the panel on the
+    /// right. They open over the page, which never moves.
+    pub menu: RwSignal<bool>,
+    pub panel: RwSignal<bool>,
     /// The passage a comment is being written on: its beat and bytes.
     pub drafting: RwSignal<Option<(u64, usize, usize)>>,
     /// The comment opened, its passage lit and its replies shown.
@@ -263,6 +265,8 @@ impl State {
             pointed: RwSignal::new(None),
             popup: RwSignal::new(None),
             tab: RwSignal::new(Tab::Elements),
+            menu: RwSignal::new(false),
+            panel: RwSignal::new(false),
             drafting: RwSignal::new(None),
             active: RwSignal::new(None),
             dark,
@@ -479,15 +483,10 @@ impl State {
 
     /// Shows the panel on `tab`: its column where there is one, else the
     /// popup, opened from `from`.
-    pub fn show_tab(&self, tab: Tab, from: Anchor) {
+    /// Shows `tab` in the panel, pulling the panel out.
+    pub fn show_tab(&self, tab: Tab) {
         self.tab.set(tab);
-        let column = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.query_selector(".panel").ok().flatten())
-            .is_some_and(|p| p.get_bounding_client_rect().width() > 0.0);
-        if !column {
-            self.popup.set(Some((Popup::Panel, from)));
-        }
+        self.panel.set(true);
     }
 
     pub fn close_popup(&self) {
