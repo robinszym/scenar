@@ -9,7 +9,7 @@ use scenar::model::{Level, Review};
 use wasm_bindgen::JsCast;
 
 use super::tools::{area, current, document};
-use crate::link::byte_of;
+use crate::link::{self, byte_of};
 use crate::state::{State, Tab};
 use crate::storage;
 
@@ -265,5 +265,57 @@ pub fn Comments() -> impl IntoView {
         <For each=move || list.get() key=|id| *id let:c>
             <Card id=c jump=true/>
         </For>
+        {feedback(st)}
+    }
+}
+
+/// What the readers of the review link said, read from the version it
+/// opens, oldest first: the comments written there since it was kept, not
+/// those it kept from the story; a click goes to the passage in the story as it is,
+/// if it is still there.
+fn feedback(st: State) -> impl IntoView {
+    let fetched = LocalResource::new(move || {
+        let at = st.review.get().and_then(|(_, n)| n).zip(st.link);
+        async move {
+            let (n, id) = at?;
+            link::version(id, n).await.map(|story| (n, story))
+        }
+    });
+    let reply = |r: Review| {
+        view! {
+            <div class="reply">
+                <div class="comment-head"><b>{r.author}</b><span class="mute">{when(r.at)}</span></div>
+                <p>{r.text}</p>
+            </div>
+        }
+    };
+    move || {
+        let (n, mut story) = fetched.get().flatten()?;
+        let kept = st.versions.with(|l| l.iter().find(|v| v.n == n).map_or(0.0, |v| v.at));
+        story.reviews.retain(|r| r.at > kept);
+        let heads = story.reviews.iter().filter(|r| r.reply_to.is_none()).cloned().map(|r| {
+            let quote = story.find(r.beat).and_then(|b| b.text.get(r.from..r.to)).unwrap_or_default().to_string();
+            let replies: Vec<Review> = story.reviews.iter().filter(|x| x.reply_to == Some(r.id)).cloned().collect();
+            let beat = r.beat;
+            let go = move |_| {
+                if st.story.with_untracked(|s| s.find(beat).is_some()) {
+                    st.reveal(beat);
+                }
+            };
+            view! {
+                <div class="comment" class:done=r.done on:click=go>
+                    <div class="comment-head"><b>{r.author}</b><span class="mute">{when(r.at)}</span></div>
+                    {(!quote.is_empty()).then(|| view! { <q>{quote}</q> })}
+                    <p>{r.text}</p>
+                    {replies.into_iter().map(reply).collect_view()}
+                </div>
+            }
+        });
+        let heads = heads.collect_view();
+        Some(view! {
+            <h3 class="heading feedback">{format!("Retours sur la version {n}")}</h3>
+            {move || story.reviews.is_empty().then(|| view! { <p class="empty">"Aucun retour encore."</p> })}
+            {heads}
+        })
     }
 }

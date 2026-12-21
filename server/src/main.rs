@@ -72,7 +72,7 @@ async fn main() {
         .route("/api/stories/{id}", get(exists))
         .route("/api/stories/{id}/live", get(live))
         .route("/api/stories/{id}/doc", get(doc).post(merge))
-        .route("/api/stories/{id}/review", post(review_link).delete(review_unlink))
+        .route("/api/stories/{id}/review", get(review_info).post(review_link).delete(review_unlink))
         .route("/api/stories/{id}/versions", get(versions).post(save_version))
         .route("/api/stories/{id}/versions/{n}", get(version))
         .route("/api/review/{token}", get(review_exists))
@@ -381,31 +381,48 @@ async fn version(State(app): State<App>, Path((id, n)): Path<(String, u32)>) -> 
     }
 }
 
-// Review links, as on review.cheapmo.ch: /r/<token> opens the story to read
-// and comment, nothing else, without giving its link away. One per story:
-// `data/<id>.review` holds the token, `data/<token>.reviewof` the story.
-// Whoever has the story's link makes or withdraws it.
+// Review links, as on review.cheapmo.ch: /r/<token> opens a version of the
+// story to read and comment, nothing else, without giving its link away.
+// Producers read a draft that holds still: the version's own room, whose
+// text no reader can change, keeps their comments. One link per story:
+// `data/<id>.review` holds the token, `data/<token>.reviewof` the room it
+// opens, `<id>.v<n>` (or `<id>`, the story as it is, for links made
+// before). Whoever has the story's link makes, points or withdraws it.
 
-/// The review token of `id`, made if need be.
-async fn review_link(State(app): State<App>, Path(id): Path<String>) -> Response {
-    if !(valid_id(&id) && app.data.join(format!("{id}.ydoc")).exists()) {
+/// The review link of `id` pointed at its version `n`, the body; made if
+/// need be. Answers the token.
+async fn review_link(State(app): State<App>, Path(id): Path<String>, body: Bytes) -> Response {
+    let n: Option<u32> = std::str::from_utf8(&body).ok().and_then(|b| b.trim().parse().ok());
+    let room = match n {
+        Some(n) => format!("{id}.v{n}"),
+        None => id.clone(),
+    };
+    if !(valid_id(&id) && app.data.join(format!("{room}.ydoc")).exists()) {
         return StatusCode::NOT_FOUND.into_response();
     }
     let mine = app.data.join(format!("{id}.review"));
-    if let Ok(token) = tokio::fs::read_to_string(&mine).await
-        && valid_token(&token)
-    {
-        return token.into_response();
-    }
-    let token = fresh_id() + &fresh_id()[..8];
-    let made = async {
-        tokio::fs::write(app.data.join(format!("{token}.reviewof")), &id).await?;
+    let (token, made) = match tokio::fs::read_to_string(&mine).await {
+        Ok(token) if valid_token(&token) => (token, false),
+        _ => (fresh_id() + &fresh_id()[..8], true),
+    };
+    let kept = async {
+        tokio::fs::write(app.data.join(format!("{token}.reviewof")), &room).await?;
         tokio::fs::write(&mine, &token).await
     };
-    match made.await {
-        Ok(()) => (StatusCode::CREATED, token).into_response(),
+    match kept.await {
+        Ok(()) => (if made { StatusCode::CREATED } else { StatusCode::OK }, token).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
+}
+
+/// The review link of `id`, if it has one: its token and the version it
+/// opens, `null` for the story as it is.
+async fn review_info(State(app): State<App>, Path(id): Path<String>) -> Response {
+    let token =
+        if valid_id(&id) { tokio::fs::read_to_string(app.data.join(format!("{id}.review"))).await.ok() } else { None };
+    let Some(token) = token.filter(|t| valid_token(t)) else { return StatusCode::NOT_FOUND.into_response() };
+    let Some((_, version)) = reviewed(&app, &token).await else { return StatusCode::NOT_FOUND.into_response() };
+    axum::Json(serde_json::json!({ "token": token, "version": version })).into_response()
 }
 
 /// Withdraws the review link of `id`: its token opens nothing any more.
@@ -427,22 +444,34 @@ fn valid_token(token: &str) -> bool {
     token.len() == ID_LEN + 8 && token.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// The story a review token opens.
-async fn reviewed(app: &App, token: &str) -> Option<String> {
+/// The room a review token opens, `<id>` or `<id>.v<n>`, and its version.
+async fn reviewed(app: &App, token: &str) -> Option<(String, Option<u32>)> {
     if !valid_token(token) {
         return None;
     }
-    let id = tokio::fs::read_to_string(app.data.join(format!("{token}.reviewof"))).await.ok()?;
-    valid_id(&id).then_some(id)
+    let room = tokio::fs::read_to_string(app.data.join(format!("{token}.reviewof"))).await.ok()?;
+    let (id, n) = match room.split_once(".v") {
+        Some((id, n)) => (id, Some(n.parse().ok()?)),
+        None => (room.as_str(), None),
+    };
+    valid_id(id).then_some((room.clone(), n))
 }
 
-async fn review_exists(State(app): State<App>, Path(token): Path<String>) -> StatusCode {
-    if reviewed(&app, &token).await.is_some() { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND }
+/// What a review token opens: the version, with its name and date, from
+/// the story's list; `null` for the story as it is.
+async fn review_exists(State(app): State<App>, Path(token): Path<String>) -> Response {
+    let Some((room, n)) = reviewed(&app, &token).await else { return StatusCode::NOT_FOUND.into_response() };
+    let id = room.split('.').next().unwrap_or_default();
+    let lines = tokio::fs::read_to_string(app.data.join(format!("{id}.versions"))).await.unwrap_or_default();
+    let version = n.and_then(|n| {
+        lines.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find(|v| v["n"] == n)
+    });
+    axum::Json(serde_json::json!({ "version": version })).into_response()
 }
 
 async fn review_live(State(app): State<App>, Path(token): Path<String>, ws: WebSocketUpgrade) -> Response {
-    let Some(id) = reviewed(&app, &token).await else { return StatusCode::NOT_FOUND.into_response() };
-    let Some(room) = app.rooms.open(&id).await else { return StatusCode::NOT_FOUND.into_response() };
+    let Some((room, _)) = reviewed(&app, &token).await else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(room) = app.rooms.open(&room).await else { return StatusCode::NOT_FOUND.into_response() };
     ws.max_message_size(MAX_BYTES + 1024).on_upgrade(move |socket| room::serve(room, socket, true))
 }
 

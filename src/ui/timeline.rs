@@ -89,22 +89,35 @@ pub fn kept(st: State) -> impl IntoView {
     .into_any()
 }
 
-/// On a story's link, the review link that lets others read and comment;
-/// on a review link, what it allows.
+/// On a story's link, the review link: a version, held still, for others
+/// to read and comment; on a review link, what is read and what it allows.
 fn review_link(st: State) -> AnyView {
     if st.reader {
+        let what = move || match st.reading.get() {
+            Some(v) => format!(
+                "Tu lis la version {}{}, du {}. ",
+                v.n,
+                if v.name.is_empty() { String::new() } else { format!(" « {} »", v.name) },
+                super::comments::when(v.at)
+            ),
+            None => String::new(),
+        };
         return view! {
-            <p class="hint">"Relecture : tu lis et tu commentes. Sélectionne un passage, puis " {super::tools::comment_shortcut()} "."</p>
+            <p class="hint">{what}"Tu la commentes : sélectionne un passage, puis " {super::tools::comment_shortcut()} "."</p>
         }
         .into_any();
     }
     let Some(id) = st.link else { return ().into_any() };
-    let url = RwSignal::new(None::<String>);
-    let make = move |_| {
+    // The version to share: the one chosen, else the latest.
+    let chosen = RwSignal::new(None::<u32>);
+    let pick = move || chosen.get().or_else(|| st.versions.with(|l| l.last().map(|v| v.n)));
+    let share = move |_| {
+        let Some(n) = pick() else { return };
         leptos::task::spawn_local(async move {
-            match link::make_review(id).await {
-                Some(u) => url.set(Some(u)),
-                None => storage::alert("Le lien de relecture n'a pas pu être créé."),
+            if link::make_review(id, n).await {
+                st.load_review();
+            } else {
+                storage::alert("Le lien de relecture n'a pas pu être créé.");
             }
         })
     };
@@ -112,25 +125,54 @@ fn review_link(st: State) -> AnyView {
         if storage::confirm("Retirer le lien de relecture ? Il n'ouvrira plus rien.") {
             leptos::task::spawn_local(async move {
                 if link::drop_review(id).await {
-                    url.set(None);
+                    st.review.set(None);
                 }
             })
         }
     };
+    let options = move || {
+        st.versions
+            .get()
+            .into_iter()
+            .rev()
+            .map(|v| {
+                let label = if v.name.is_empty() { format!("v{}", v.n) } else { format!("v{} · {}", v.n, v.name) };
+                view! { <option value=v.n.to_string() selected=move || pick() == Some(v.n)>{label}</option> }
+            })
+            .collect_view()
+    };
     view! {
-        <div class="kept">
-            {move || match url.get() {
-                None => view! {
-                    <button class="btn" title="Un lien pour lire et commenter, sans pouvoir modifier" on:click=make>"Lien de relecture"</button>
-                }.into_any(),
-                Some(u) => view! {
-                    <input class="title name" readonly prop:value=u on:focus=|ev| {
-                        if let Some(i) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) { i.select() }
-                    }/>
-                    <button class="btn" on:click=withdraw>"Retirer"</button>
-                }.into_any(),
-            }}
-        </div>
+        {move || {
+            if st.versions.with(Vec::is_empty) {
+                return view! {
+                    <p class="hint">"Pour faire relire, crée une version : les relecteurs lisent une version figée, qui ne bouge pas pendant qu'ils lisent."</p>
+                }
+                .into_any();
+            }
+            view! {
+                <div class="kept">
+                    <select class="pick" on:change=move |ev| chosen.set(event_target_value(&ev).parse().ok())>{options}</select>
+                    <button class="btn" title="Un lien pour lire et commenter cette version, sans pouvoir modifier" on:click=share>
+                        {move || if st.review.with(Option::is_some) { "Faire relire celle-ci" } else { "Lien de relecture" }}
+                    </button>
+                </div>
+            }
+            .into_any()
+        }}
+        {move || {
+            st.review.get().map(|(url, n)| {
+                let what = n.map_or("le texte en cours".to_string(), |n| format!("la version {n}"));
+                view! {
+                    <div class="kept">
+                        <input class="title name" readonly prop:value=url on:focus=|ev| {
+                            if let Some(i) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) { i.select() }
+                        }/>
+                        <button class="btn" on:click=withdraw>"Retirer"</button>
+                        <span class="hint">{format!("Le lien montre {what}.")}</span>
+                    </div>
+                }
+            })
+        }}
     }
     .into_any()
 }

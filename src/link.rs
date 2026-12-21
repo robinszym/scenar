@@ -88,15 +88,33 @@ pub fn review_in(path: &str) -> Option<String> {
     (t.len() == 24 && t.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| t.to_string())
 }
 
-/// Makes the review link of the story `id`, or answers the one it has.
-pub async fn make_review(id: &str) -> Option<String> {
+/// Points the review link of the story `id` at its version `n`, making
+/// the link if need be.
+pub async fn make_review(id: &str, n: u32) -> bool {
     let init = web_sys::RequestInit::new();
     init.set_method("POST");
-    let response =
-        fetch(&web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/review"), &init).ok()?).await?;
-    matches!(response.status(), 200 | 201).then_some(())?;
-    let token = text(&response).await;
-    Some(format!("{}/r/{token}", storage::origin()))
+    init.set_body(&n.to_string().into());
+    let Ok(request) = web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/review"), &init) else {
+        return false;
+    };
+    fetch(&request).await.is_some_and(|r| matches!(r.status(), 200 | 201))
+}
+
+/// The review link of the story `id`, if it has one: its address and the
+/// version it opens, `None` for the story as it is.
+pub async fn review_of(id: &str) -> Option<(String, Option<u32>)> {
+    let response = fetch(&web_sys::Request::new_with_str(&format!("/api/stories/{id}/review")).ok()?).await?;
+    (response.status() == 200).then_some(())?;
+    let v: serde_json::Value = serde_json::from_str(&text(&response).await).ok()?;
+    let url = format!("{}/r/{}", storage::origin(), v["token"].as_str()?);
+    Some((url, v["version"].as_u64().map(|n| n as u32)))
+}
+
+/// The version a review token opens, `None` for the story as it is.
+pub async fn reviewing(token: &str) -> Option<Version> {
+    let response = fetch(&web_sys::Request::new_with_str(&format!("/api/review/{token}")).ok()?).await?;
+    let v: serde_json::Value = serde_json::from_str(&text(&response).await).ok()?;
+    serde_json::from_value(v["version"].clone()).ok()
 }
 
 /// Withdraws the review link of the story `id`.

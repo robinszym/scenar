@@ -93,6 +93,10 @@ pub struct State {
     /// Whether the page shows the example, to someone signed out: their
     /// draft stays kept, untouched, for when they sign in.
     pub example: RwSignal<bool>,
+    /// On a review link, the version read.
+    pub reading: RwSignal<Option<Version>>,
+    /// On the story's link, its review link and the version it opens.
+    pub review: RwSignal<Option<(String, Option<u32>)>>,
     /// The versions kept, oldest first.
     pub versions: RwSignal<Vec<Version>>,
     /// The version the script is set against: the latest, or one chosen.
@@ -224,6 +228,8 @@ impl State {
             link,
             reader,
             me: LocalResource::new(link::me),
+            reading: RwSignal::new(None),
+            review: RwSignal::new(None),
             example: RwSignal::new(false),
             versions,
             against,
@@ -268,8 +274,11 @@ impl State {
             }
             Some(id) => {
                 link::open(st, id);
-                if !reader {
+                if reader {
+                    leptos::task::spawn_local(async move { st.reading.set(link::reviewing(id).await) });
+                } else {
                     st.load_versions(true);
+                    st.load_review();
                 }
                 Effect::new(move |_| {
                     if !reader {
@@ -280,6 +289,12 @@ impl State {
             }
         };
         st
+    }
+
+    /// Fetches the review link and the version it opens.
+    pub fn load_review(&self) {
+        let (Some(id), st) = (self.link, *self) else { return };
+        leptos::task::spawn_local(async move { st.review.set(link::review_of(id).await) });
     }
 
     /// Fetches the versions; with `latest`, sets the script against the
