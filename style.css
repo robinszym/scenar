@@ -209,7 +209,8 @@ a.row { color: inherit; text-decoration: none; }
 .script .btn.add { display: inline-block; margin: 0 0 0 4em; font-size: 0.8em; }
 
 /* The footer */
-.footer { padding: 8px var(--pad); border-top: 1px solid var(--line); color: var(--mute); white-space: nowrap; overflow: hidden; overflow: clip; text-overflow: ellipsis; }
+.footer { display: flex; justify-content: space-between; gap: 1em; padding: 8px var(--pad); border-top: 1px solid var(--line); color: var(--mute); white-space: nowrap; overflow: hidden; overflow: clip; text-overflow: ellipsis; }
+.version-now { color: var(--acc); }
 
 /* The panel, in its column or a popup */
 .panel section + section, .popup section + section { margin-top: 20px; }
