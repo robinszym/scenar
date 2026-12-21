@@ -289,3 +289,20 @@ kbd { font: inherit; font-size: 0.85em; color: var(--mute); text-transform: none
 .comment-tabs { display: flex; gap: 1.2em; margin: 8px 0 10px; }
 .comment-tabs .sel { color: var(--acc); text-decoration: underline; }
 .btn.save { color: var(--acc); }
+/* A phone: the column takes the screen's width, at a readable size, rather
+   than a page scrolled across; buttons a finger can hit. */
+@media (max-width: 600px) {
+  .pages { font-size: 15px; padding-right: 0.6em; }
+  .act { width: auto; }
+  .beat, .page-break { grid-template-columns: 2em minmax(0, 1fr); gap: 0 0.5em; }
+  .slug .grip { width: 2.5em; }
+  .variants { margin-left: 2.5em; }
+  .topbar { padding: 0 8px; gap: 4px; }
+  .topbar .btn, .topbar .end .signin { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
+}
+/* Setups and payoffs, outside the beat being written: the name in a quiet
+   colour, its sign and aliases left out. */
+.screen mark.sign { display: none; }
+.screen mark.name { border-bottom: 1px dotted var(--mute); border-radius: 0; }
+.screen mark.name:not(.lit):not(.commented) { background: none; }
+.kept select.pick { max-width: 100%; min-width: 0; }

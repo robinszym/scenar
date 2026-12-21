@@ -139,37 +139,54 @@ fn File() -> impl IntoView {
             <h3 class="heading">"Scénario"</h3>
             {field::line(st, Field::StoryTitle, "title story-title", "Titre du scénario")}
             {timeline::kept(st)}
-            {timeline::account(st)}
-            {timeline::links(st)}
+            <div class="actions">
+                <button class="btn" on:click=move |ev| st.toggle_popup(Popup::Bin, &ev)>
+                    {move || format!("Corbeille · {}", archived())}
+                </button>
+                <button class="btn" title="Clair / sombre" on:click=move |_| st.dark.update(|d| *d = !*d)>
+                    {move || if st.dark.get() { "☀ Clair" } else { "☾ Sombre" }}
+                </button>
+            </div>
+        </section>
+        {(st.link.is_some()).then(|| view! {
+            <section>
+                <h3 class="heading">"Partager"</h3>
+                {timeline::review_link(st)}
+            </section>
+        })}
+        <section>
+            <h3 class="heading">"Exporter"</h3>
+            <div class="actions">
+                <button class="btn" title="Le scénario au format standard, à envoyer" on:click=move |_| st.export_pdf()>"PDF"</button>
+                <button class="btn" title="Pour Final Draft, Highland, Fade In… (⌘⌥E)" on:click=move |_| {
+                    if st.story.with_untracked(storage::export_fountain).is_err() {
+                        storage::alert("L'export a échoué.");
+                    }
+                }>".fountain"</button>
+                <button class="btn" title="Une copie complète, à réimporter ici" on:click=move |_| {
+                    if st.story.with_untracked(storage::export).is_err() {
+                        storage::alert("L'export a échoué.");
+                    }
+                }>"Sauvegarde (.json)"</button>
+            </div>
         </section>
         <section>
-            <h3 class="heading">"Fichier"</h3>
+            <h3 class="heading">"Ouvrir"</h3>
             <div class="actions">
                 <button class="btn" on:click=move |_| st.reset()>"Nouveau"</button>
-                <button class="btn" on:click=move |_| {
+                <button class="btn" title=".fountain ou sauvegarde .json" on:click=move |_| {
                     if let Some(p) = picker.get() {
                         p.click();
                     }
                 }>"Importer"</button>
-                <button class="btn" on:click=move |_| {
-                    if st.story.with_untracked(storage::export).is_err() {
-                        storage::alert("L'export a échoué.");
-                    }
-                }>"Exporter"</button>
-                <button class="btn" title="Le scénario au format standard, à envoyer" on:click=move |_| st.export_pdf()>"PDF"</button>
-                <button class="btn" on:click=move |ev| st.toggle_popup(Popup::Bin, &ev)>
-                    {move || format!("Bin · {}", archived())}
-                </button>
-                <button class="btn" title="Clair / sombre" on:click=move |_| st.dark.update(|d| *d = !*d)>
-                    {move || if st.dark.get() { "☀" } else { "☾" }}
-                </button>
             </div>
             <label class="option" title="À l'import d'un .fountain">
                 <input type="checkbox" prop:checked=storage::per_paragraph()
                     on:change=move |ev| storage::set_per_paragraph(event_target_checked(&ev))/>
                 " Importer un beat par paragraphe (sinon un par scène)"
             </label>
-            <div class="toolset"><tools::Export/></div>
+            {timeline::account(st)}
+            {timeline::links(st)}
         </section>
     }
 }

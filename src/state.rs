@@ -559,6 +559,8 @@ impl State {
     pub fn show_tab(&self, tab: Tab) {
         self.tab.set(tab);
         self.panel.set(true);
+        // The two drawers together would hide the script.
+        self.menu.set(false);
     }
 
     pub fn close_popup(&self) {

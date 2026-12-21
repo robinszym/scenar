@@ -64,7 +64,6 @@ pub fn kept(st: State) -> impl IntoView {
         }
     };
     let warns = move || matches!(st.sync.get(), Sync::TooLarge | Sync::Missing | Sync::Offline);
-    let review = review_link(st);
     let who = move || {
         st.peers
             .get()
@@ -76,22 +75,22 @@ pub fn kept(st: State) -> impl IntoView {
         <div class="kept">
             <span class="sync" class:warns=warns>{state}</span>
             <span class="peers">{who}</span>
+            <label class="hint" for="my-name">"Ton nom, pour les autres :"</label>
             <input
+                id="my-name"
                 class="title name"
-                aria-label="Ton nom, pour les autres"
-                placeholder="ton nom"
+                placeholder="Invité"
                 prop:value=storage::name()
                 on:change=move |ev| link::set_name(event_target_value(&ev))
             />
         </div>
-        {review}
     }
     .into_any()
 }
 
 /// On a story's link, the review link: a version, held still, for others
 /// to read and comment; on a review link, what is read and what it allows.
-fn review_link(st: State) -> AnyView {
+pub fn review_link(st: State) -> AnyView {
     if st.reader {
         let what = move || match st.reading.get() {
             Some(v) => format!(
@@ -226,6 +225,9 @@ pub fn account(st: State) -> impl IntoView {
                     </div>
                     <div class="row heading">"Mes scénarios"</div>
                     <div class="tree">{rows.collect_view()}</div>
+                    {move || mine.get().is_some_and(|m| m.is_empty()).then(|| view! {
+                        <p class="hint">"Aucun encore : [Sauvegarder] en haut d'un scénario le range ici."</p>
+                    })}
                 }
                 .into_any(),
             )
@@ -270,7 +272,10 @@ fn row(st: State, n: Live) -> impl IntoView {
         class
     };
     let label = move || st.story.with(|s| s.label(id));
-    let number = if act { format!("{} · ", n.label) } else { String::new() };
+    let number = move || match act {
+        true if !scenar::model::restates(&n.label, &label()) => format!("{} · ", n.label),
+        _ => String::new(),
+    };
     let open = move |_| {
         st.close_popup();
         st.reveal(id);

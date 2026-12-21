@@ -242,12 +242,6 @@ pub fn Insert() -> impl IntoView {
     }
 }
 
-#[component]
-pub fn Export() -> impl IntoView {
-    let st = expect_context::<State>();
-    tool_button(st, Tool::Export)
-}
-
 /// Who speaks, the most talkative first; a click gives them the next line.
 #[component]
 pub fn Cast() -> impl IntoView {

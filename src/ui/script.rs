@@ -67,7 +67,11 @@ pub fn Script() -> impl IntoView {
 fn Act(id: u64) -> impl IntoView {
     let st = expect_context::<State>();
     let scenes = children(st, Some(id), Level::Scene);
-    let label = move || st.live_node(id).map(|n| format!("Acte {} —", n.label));
+    let label = move || {
+        let n = st.live_node(id)?;
+        let title = st.story.with(|s| s.find(id).map(|a| a.title.clone()))?;
+        (!scenar::model::restates(&n.label, &title)).then(|| format!("Acte {} —", n.label))
+    };
     view! {
         <div class="act" class:sel=move || st.is_selected(id) id=dom_id(id)>
         <div
@@ -208,7 +212,13 @@ fn Beat(id: u64) -> impl IntoView {
     // A dialogue, a transition or a centered line shows as a screenplay sets
     // it, and as the plain text it is while it is being written.
     let editing = RwSignal::new(false);
-    let page = move || !editing.get() && fountain::elements(&text.get()).iter().any(|(class, _)| !class.is_empty());
+    // So does a beat with setups and payoffs: their names, without the signs.
+    let page = move || {
+        !editing.get()
+            && text.with(|t| {
+                fountain::elements(t).iter().any(|(class, _)| !class.is_empty()) || !scenar::engine::marks(t).is_empty()
+            })
+    };
     let changed = RwSignal::new(false);
     // What the mirrors mark: the lit occurrences and the passages commented.
     let marks = move || {
@@ -246,7 +256,11 @@ fn Beat(id: u64) -> impl IntoView {
                 on:click=move |_| comments::at_caret(st, id)
             >
                 {move || {
-                    page().then(|| view! { <div class="screen" aria-hidden="true">{screen(&text.get(), &marks())}</div> })
+                    page().then(|| {
+                        let mut marks = marks();
+                        marks.extend(text.with(|t| scenar::engine::marks(t)));
+                        view! { <div class="screen" aria-hidden="true">{screen(&text.get(), &marks)}</div> }
+                    })
                 }}
                 <div class="mirror" aria-hidden="true">{move || marked(&text.get(), &marks())}</div>
                 {field::area(st, id)}

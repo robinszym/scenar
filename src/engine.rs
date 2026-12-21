@@ -329,6 +329,21 @@ pub fn plain(text: &str) -> String {
     out + &text[at..]
 }
 
+/// Where `text` holds its setups and payoffs: each element's name as
+/// `"name"`, and what [`plain`] drops, its sign and its aliases, as `"sign"`.
+pub fn marks(text: &str) -> Vec<(Range<usize>, &'static str)> {
+    let mut out = Vec::new();
+    for m in markers(text) {
+        let name = m.span.start + 1..m.span.start + 1 + m.name.len();
+        out.push((m.span.start..name.start, "sign"));
+        if name.end < m.span.end {
+            out.push((name.end..m.span.end, "sign"));
+        }
+        out.push((name, "name"));
+    }
+    out
+}
+
 /// The setups and payoffs of `text`. A marker starts a word: `@` or `!`
 /// right after a letter, as in an address or `Bang!`, is plain text.
 fn markers(text: &str) -> Vec<Marker> {
@@ -453,6 +468,17 @@ mod tests {
         assert_eq!(
             plain("Un @pistolet(flingue, arme) caché. Bang! Le !pistolet tire."),
             "Un pistolet caché. Bang! Le pistolet tire."
+        );
+    }
+
+    #[test]
+    fn marks_cover_signs_and_aliases_apart_from_names() {
+        let text = "Un @pistolet(arme) ici, !pistolet.";
+        let mut marks: Vec<(&str, &str)> = marks(text).into_iter().map(|(r, k)| (&text[r], k)).collect();
+        marks.sort();
+        assert_eq!(
+            marks,
+            [("!", "sign"), ("(arme)", "sign"), ("@", "sign"), ("pistolet", "name"), ("pistolet", "name")]
         );
     }
 

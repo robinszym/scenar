@@ -97,11 +97,17 @@ fn block(st: State, b: Block, weight: impl Fn(u64) -> f64 + Copy + Send + Sync +
         .into_any();
     }
     let level = if b.level == Level::Act { "act-cell" } else { "scene-cell" };
-    let number = if b.level == Level::Act { format!("{} — ", b.label) } else { format!("{} ", b.label) };
+    let act = b.level == Level::Act;
+    let label = b.label.clone();
+    let number = Signal::derive(move || match act {
+        true if scenar::model::restates(&label, &title()) => String::new(),
+        true => format!("{label} — "),
+        false => format!("{label} "),
+    });
     view! {
         <div class=format!("cell {level}") style=grow class:sel=move || st.is_selected(id)>
-            <button class="cell-title" title=move || format!("{number}{}", title()) on:click=move |_| st.reveal(id)>
-                <span class="number">{number.clone()}</span>
+            <button class="cell-title" title=move || format!("{}{}", number.get(), title()) on:click=move |_| st.reveal(id)>
+                <span class="number">{number}</span>
                 {title}
             </button>
             <div class="row-of">{b.inner.into_iter().map(|c| block(st, c, weight)).collect_view()}</div>

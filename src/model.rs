@@ -580,6 +580,12 @@ impl Story {
     }
 }
 
+/// Whether an act's title only says its number, `Acte II` for `II`: then
+/// the number need not be shown beside it.
+pub fn restates(label: &str, title: &str) -> bool {
+    title.trim().to_lowercase() == format!("acte {}", label.to_lowercase())
+}
+
 /// `n` in Roman numerals, for acts.
 fn roman(mut n: usize) -> String {
     const DIGITS: [(usize, &str); 13] = [
@@ -623,6 +629,12 @@ mod tests {
             branches: vec![],
             lock: None,
         }
+    }
+
+    #[test]
+    fn an_act_title_restates_its_number_only_when_that_is_all_it_says() {
+        assert!(restates("II", "ACTE II") && restates("II", " acte ii "));
+        assert!(!restates("II", "Acte II — La fuite") && !restates("I", "Acte II"));
     }
 
     #[test]
