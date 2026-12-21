@@ -86,7 +86,7 @@ pub fn App() -> impl IntoView {
                     </button>
                 </span>
             </header>
-            <nav class="side">
+            <nav class="side" inert=move || !st.menu.get()>
                 <button class="close" title="Fermer" on:click=move |_| st.menu.set(false)>"×"</button>
                 <div class="side-tabs">
                     // Insérer is no tab here: its tools stay in view below.
@@ -112,7 +112,7 @@ pub fn App() -> impl IntoView {
             </nav>
             <frieze::Frieze/>
             <script::Script/>
-            <aside class="panel">
+            <aside class="panel" inert=move || !st.panel.get()>
                 <button class="close" title="Fermer" on:click=move |_| st.panel.set(false)>"×"</button>
                 <panel::Panel/>
             </aside>

@@ -31,13 +31,14 @@ body { background: var(--paper); color: var(--ink); font: var(--ui)/1.5 var(--ty
 button, input, textarea { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; }
 button { cursor: pointer; text-align: left; }
 input:focus, textarea:focus { outline: none; }
-:focus-visible { outline: 1px dotted var(--acc); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .hidden { display: none; }
 .empty { color: var(--mute); font-style: italic; margin: 0 0 12px; }
 
 /* The grammar */
 .heading { display: block; margin: 0 0 8px; font-size: 0.8em; font-weight: 400; letter-spacing: 0.15em; text-transform: uppercase; color: var(--mute); }
-.btn { color: var(--ink); white-space: nowrap; }
+/* 24px high at least: the smallest target WCAG allows. */
+.btn { color: var(--ink); white-space: nowrap; display: inline-block; min-height: 24px; padding: 2px 0; }
 .btn::before { content: "["; color: var(--mute); }
 .btn::after { content: "]"; color: var(--mute); }
 .btn:hover { color: var(--acc); }
@@ -67,7 +68,7 @@ input:focus, textarea:focus { outline: none; }
 .topbar { grid-area: topbar; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .topbar > :first-child { justify-self: start; }
 .topbar .end { justify-self: end; display: flex; align-items: center; gap: 12px; }
-.burger { font-size: 1.2em; line-height: 1; }
+.burger { font-size: 1.2em; line-height: 1; min-width: 24px; padding: 4px 2px; }
 .side, .panel { position: fixed; top: 0; bottom: 0; z-index: 30; overflow: auto; background: var(--side); box-shadow: 0 0 24px rgb(0 0 0 / 0.12); transition: transform 0.18s ease; }
 .side { left: 0; width: min(300px, 85vw); padding: 44px 20px 28px; border-right: 1px solid var(--line); display: flex; flex-direction: column; transform: translateX(-105%); }
 .panel { right: 0; width: min(440px, 92vw); padding: 44px 24px 28px; border-left: 1px solid var(--line); transform: translateX(105%); }
@@ -85,6 +86,8 @@ input:focus, textarea:focus { outline: none; }
 .grow { position: relative; }
 .change { position: absolute; left: calc(-0.5em - 9px); top: 0.25em; bottom: 0.25em; width: 3px; padding: 0; border: 0; border-radius: 2px; cursor: pointer; transition: width 0.1s, left 0.1s; }
 .change:hover, .change.on { width: 7px; left: calc(-0.5em - 11px); }
+/* A wider zone to click than the bar shows. */
+.change::after { content: ""; position: absolute; inset: 0 -4px; }
 .change.added { background: #3f9a5a; }
 .change.changed { background: var(--blue); }
 .grow > .was, .grow > .gone { grid-area: 2 / 1 / 3 / 2; font-size: 0.85em; }
@@ -218,6 +221,7 @@ a.row { color: inherit; text-decoration: none; }
 /* The footer */
 .footer { display: flex; justify-content: space-between; gap: 1em; padding: 8px var(--pad); border-top: 1px solid var(--line); color: var(--mute); white-space: nowrap; overflow: hidden; overflow: clip; text-overflow: ellipsis; }
 .version-now { color: var(--acc); }
+@media (max-width: 600px) { .version-now .count { display: none; } }
 
 /* The panel, in its column or a popup */
 .panel section + section, .popup section + section { margin-top: 20px; }
@@ -305,7 +309,8 @@ kbd { font: inherit; font-size: 0.85em; color: var(--mute); text-transform: none
 .screen mark.sign { display: none; }
 .screen mark.name { border-bottom: 1px dotted var(--mute); border-radius: 0; }
 .screen mark.name:not(.lit):not(.commented) { background: none; }
-.kept select.pick { max-width: 100%; min-width: 0; }
+.kept select.pick { max-width: 100%; min-width: 0; min-height: 24px; font: inherit; color: var(--ink); background: var(--paper); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 2px 0; }
+.kept select.pick:hover { border-bottom-color: var(--mute); }
 /* Versions: the whole name, and a line to type on. */
 .version .label { white-space: normal; overflow: visible; }
 .row.version { height: auto; min-height: 2.1em; padding-top: 3px; padding-bottom: 3px; }

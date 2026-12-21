@@ -268,6 +268,14 @@ impl State {
             path,
             lit,
         };
+        // Signed in and nameless here: the others see the account's name.
+        Effect::new(move |_| {
+            if let Some(Some(name)) = st.me.get().flatten()
+                && storage::name().trim().is_empty()
+            {
+                link::set_name(name);
+            }
+        });
         match link {
             None => {
                 Effect::new(move |_| {

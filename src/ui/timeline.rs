@@ -107,9 +107,15 @@ pub fn review_link(st: State) -> AnyView {
         .into_any();
     }
     let Some(id) = st.link else { return ().into_any() };
-    // The version to share: the one chosen, else the latest.
+    // The version to share: the one chosen, else the one the link shows,
+    // else the latest; none for a link that shows the text as it is.
     let chosen = RwSignal::new(None::<u32>);
-    let pick = move || chosen.get().or_else(|| st.versions.with(|l| l.last().map(|v| v.n)));
+    let pick = move || {
+        chosen.get().or_else(|| match st.review.get() {
+            Some((_, n)) => n,
+            None => st.versions.with(|l| l.last().map(|v| v.n)),
+        })
+    };
     let share = move |_| {
         let Some(n) = pick() else { return };
         leptos::task::spawn_local(async move {
@@ -150,7 +156,10 @@ pub fn review_link(st: State) -> AnyView {
             }
             view! {
                 <div class="kept">
-                    <select class="pick" on:change=move |ev| chosen.set(event_target_value(&ev).parse().ok())>{options}</select>
+                    <select class="pick" on:change=move |ev| chosen.set(event_target_value(&ev).parse().ok())>
+                        <option value="" disabled selected=move || pick().is_none()>"Choisir une version"</option>
+                        {options}
+                    </select>
                     <button class="btn" title="Un lien pour lire et commenter cette version, sans pouvoir modifier" on:click=share>
                         {move || if st.review.with(Option::is_some) { "Faire relire celle-ci" } else { "Lien de relecture" }}
                     </button>

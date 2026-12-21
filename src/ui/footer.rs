@@ -24,10 +24,12 @@ pub fn Footer() -> impl IntoView {
                 let first = st.versions.with(Vec::is_empty);
                 let n = st.changes.with(|c| c.count());
                 (st.link.is_some() && !st.reader && (first || n > 0)).then(|| {
+                    // The count goes on a phone, where the line has no room for it.
                     let label = if first {
-                        "Créer la première version".to_string()
+                        view! { "Créer la première version" }.into_any()
                     } else {
-                        format!("{n} changement{} · Créer une version", if n > 1 { "s" } else { "" })
+                        let count = format!("{n} changement{} · ", if n > 1 { "s" } else { "" });
+                        view! { <span class="count">{count}</span> "Créer une version" }.into_any()
                     };
                     view! { <button class="btn version-now" on:click=move |_| new_version(st)>{label}</button> }
                 })
