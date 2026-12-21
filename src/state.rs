@@ -2,7 +2,7 @@
 //! with the confirmations they need.
 
 use leptos::prelude::*;
-use scenar::engine::{self, Analysis, Dependency, Kind, Position, Rule};
+use scenar::engine::{self, Analysis, Dependency, Position};
 use scenar::model::{Level, Live, Side, Story};
 use scenar::shared::{Field, Shared, Splice};
 
@@ -73,20 +73,6 @@ impl Anchor {
             Anchor { left: r.left(), top: r.top(), right: r.right(), bottom: r.bottom() }
         })
     }
-}
-
-/// What the margin says about one element of a beat.
-#[derive(Clone, PartialEq)]
-pub struct Note {
-    /// Index into the analysis' elements.
-    pub element: usize,
-    pub name: String,
-    pub key: String,
-    pub kind: Kind,
-    /// Where the other end of the dependency is, or the warning that it
-    /// breaks; empty for a mention that breaks nothing.
-    pub relation: String,
-    pub warns: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -450,22 +436,6 @@ impl State {
         self.lit.with(|l| l.iter().filter(|((b, _), _)| *b == beat).map(|&((_, start), end)| start..end).collect())
     }
 
-    /// Whether the note `note` of the beat `id` stands for a lit occurrence.
-    pub fn note_lit(&self, id: u64, note: &Note) -> bool {
-        let Some(beat) = self.beat_index(id) else {
-            return false;
-        };
-        self.lit.with(|l| {
-            self.analysis.with(|a| {
-                a.elements.get(note.element).is_some_and(|el| {
-                    el.occurrences
-                        .iter()
-                        .any(|o| o.at.0 == beat && o.kind == note.kind && l.iter().any(|(p, _)| *p == o.at))
-                })
-            })
-        })
-    }
-
     /// Whether the dependency `d` stands out: both its ends are lit, or one
     /// stands in the beat under the pointer.
     pub fn dependency_lit(&self, d: &Dependency) -> bool {
@@ -495,61 +465,6 @@ impl State {
 
     pub fn is_open(&self, popup: Popup) -> bool {
         self.popup.with(|p| p.is_some_and(|(q, _)| q == popup))
-    }
-
-    /// The margin notes of the beat `id`: one per element and kind, in text
-    /// order, each pointing at the other end of its dependency.
-    pub fn notes(&self, id: u64) -> Vec<Note> {
-        let Some(beat) = self.beat_index(id) else {
-            return Vec::new();
-        };
-        let label = |b: usize| self.beat_label(b);
-        self.analysis.with(|a| {
-            a.in_beat(beat)
-                .into_iter()
-                .map(|(e, kind)| {
-                    let el = &a.elements[e];
-                    let at = el.occurrences.iter().find(|o| o.at.0 == beat && o.kind == kind).map(|o| o.at);
-                    let first = |k: Kind| el.occurrences.iter().find(|o| o.kind == k).map(|o| o.at);
-                    let warning = a.warnings.iter().find(|w| {
-                        w.element == e
-                            && w.beat == beat
-                            && match w.rule {
-                                Rule::NeverPaid | Rule::DeclaredTwice => kind == Kind::Setup,
-                                Rule::PaidUndeclared => kind == Kind::Payoff,
-                                Rule::UsedBeforeDeclared => kind != Kind::Setup,
-                            }
-                    });
-                    let relation = match (warning.map(|w| w.rule), kind) {
-                        (Some(Rule::DeclaredTwice), _) => {
-                            format!("⚠ déjà déclaré en {}", first(Kind::Setup).map_or_else(String::new, |p| label(p.0)))
-                        }
-                        (Some(Rule::UsedBeforeDeclared), _) => format!(
-                            "⚠ utilisé avant d'être déclaré, en {}",
-                            first(Kind::Setup).map_or_else(String::new, |p| label(p.0))
-                        ),
-                        (Some(rule), _) => format!("⚠ {}", rule.message()),
-                        (None, Kind::Setup) => el
-                            .occurrences
-                            .iter()
-                            .find(|o| o.kind == Kind::Payoff && Some(o.at) > at)
-                            .map_or_else(String::new, |o| format!("→ payé en {}", label(o.at.0))),
-                        (None, Kind::Payoff) => {
-                            first(Kind::Setup).map_or_else(String::new, |p| format!("← déclaré en {}", label(p.0)))
-                        }
-                        (None, Kind::Mention) => String::new(),
-                    };
-                    Note {
-                        element: e,
-                        name: el.name.clone(),
-                        key: el.key.clone(),
-                        kind,
-                        relation,
-                        warns: warning.is_some(),
-                    }
-                })
-                .collect()
-        })
     }
 
     /// Whether some warning points into the scene `id`.

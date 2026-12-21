@@ -6,14 +6,13 @@
 //! in pages, side by side.
 
 use leptos::prelude::*;
-use scenar::engine::Kind;
 use scenar::fountain;
 use scenar::model::Level;
 use scenar::shared::Field;
 
 use super::{comments, field, more};
 use crate::dnd;
-use crate::state::{Note, Popup, State};
+use crate::state::{Popup, State};
 use crate::storage::dom_id;
 
 /// The living children of `id`, or the acts for `None`.
@@ -155,7 +154,6 @@ fn Beat(id: u64) -> impl IntoView {
     // it, and as the plain text it is while it is being written.
     let editing = RwSignal::new(false);
     let page = move || !editing.get() && fountain::elements(&text.get()).iter().any(|(class, _)| !class.is_empty());
-    let notes = Memo::new(move |_| st.notes(id));
     let changed = RwSignal::new(false);
     // What the mirrors mark: the lit occurrences and the passages commented.
     let marks = move || {
@@ -165,28 +163,6 @@ fn Beat(id: u64) -> impl IntoView {
             comments::spans(st, id).into_iter().map(|(r, on)| (r, if on { "commented on" } else { "commented" })),
         );
         marks
-    };
-    let note = move |n: Note| {
-        let kind = match n.kind {
-            Kind::Setup => "setup",
-            Kind::Mention => "mention",
-            Kind::Payoff => "payoff",
-        };
-        let lit = {
-            let n = n.clone();
-            move || st.note_lit(id, &n)
-        };
-        let key = n.key;
-        view! {
-            <button class=format!("note {kind}") class:warns=n.warns class:focused=lit
-                title="Surligner ses beats"
-                on:click=move |_| st.toggle_focus(key.clone())>
-                <b>{n.name}</b>
-                " "
-                {n.kind.verb()}
-                {(!n.relation.is_empty()).then(|| view! { <span class="relation">{n.relation}</span> })}
-            </button>
-        }
     };
     view! {
         <div
@@ -222,11 +198,6 @@ fn Beat(id: u64) -> impl IntoView {
                 <div class="mirror carets" aria-hidden="true">{move || carets(&text.get(), &cursors.get())}</div>
                 {super::versions::bar(st, id, changed)}
                 {super::versions::what_changed(st, id, changed)}
-            </div>
-            <div class="notes">
-                {move || notes.get().into_iter().map(note).collect_view()}
-                {comments::draft(st, id)}
-                {comments::margin(st, id)}
             </div>
         </div>
     }

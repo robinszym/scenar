@@ -10,7 +10,7 @@ use wasm_bindgen::JsCast;
 
 use super::tools::{area, current, document};
 use crate::link::byte_of;
-use crate::state::State;
+use crate::state::{State, Tab};
 use crate::storage;
 
 /// The name the comments are signed with.
@@ -41,6 +41,7 @@ pub fn start(st: State) {
     st.close_popup();
     st.active.set(None);
     st.drafting.set(Some((beat, from, to)));
+    st.show_tab(Tab::Reviews);
     set_timeout(
         || {
             let draft = document().query_selector(".comment.draft textarea").ok().flatten();
@@ -68,6 +69,9 @@ pub fn at_caret(st: State, id: u64) {
             .map(|r| r.id)
     });
     st.active.set(hit);
+    if hit.is_some() {
+        st.show_tab(Tab::Reviews);
+    }
 }
 
 /// The passages commented in the beat `id`, open comments only, each with
@@ -123,10 +127,10 @@ fn compose(
     }
 }
 
-/// The comment being written in the beat `id`, if it is there.
-pub fn draft(st: State, id: u64) -> impl IntoView {
+/// The comment being written, if one is.
+fn draft(st: State) -> impl IntoView {
     move || {
-        let (beat, from, to) = st.drafting.get().filter(|d| d.0 == id)?;
+        let (beat, from, to) = st.drafting.get()?;
         let quote = st.story.with_untracked(|s| s.find(beat).map(|n| n.text.get(from..to).unwrap_or("").to_string()));
         let send = move |text: String| {
             let review = Review::new(beat, from, to, &author(), &text, js_sys::Date::now());
@@ -218,23 +222,6 @@ pub fn Card(id: u64, #[prop(optional)] jump: bool) -> impl IntoView {
     }
 }
 
-/// The open comments of the beat `id`, in the order of their passages.
-pub fn margin(st: State, id: u64) -> impl IntoView {
-    let ids = Memo::new(move |_| {
-        st.story.with(|s| {
-            let mut open: Vec<&Review> =
-                s.reviews.iter().filter(|r| r.beat == id && r.reply_to.is_none() && !r.done).collect();
-            open.sort_by_key(|r| (r.from, r.to));
-            open.into_iter().map(|r| r.id).collect::<Vec<_>>()
-        })
-    });
-    view! {
-        <For each=move || ids.get() key=|id| *id let:c>
-            <Card id=c/>
-        </For>
-    }
-}
-
 /// Every comment, in story order: the open ones, then on demand the
 /// resolved.
 #[component]
@@ -273,6 +260,7 @@ pub fn Comments() -> impl IntoView {
                 {move || format!("Résolus ({})", counts().1)}
             </button>
         </div>
+        {draft(st)}
         {move || list.with(Vec::is_empty).then(|| view! { <p class="empty">"Aucun commentaire."</p> })}
         <For each=move || list.get() key=|id| *id let:c>
             <Card id=c jump=true/>

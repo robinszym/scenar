@@ -157,9 +157,9 @@ a.row { color: inherit; text-decoration: none; }
    fit, it is set in pages side by side, as many as fit. */
 .script { container: script / inline-size; min-height: 0; min-width: 0; }
 /* Like a word processor: the page keeps its lines whatever the window. Short of
-   room it shrinks whole, as a zoom does (60em: the page with its margins), down
+   room it shrinks whole, as a zoom does (43em: the page with its margins), down
    to 11px; below that it scrolls sideways rather than reflow. */
-.pages { height: 100%; overflow: auto; padding: 1.2em 1em 4em 0.4em; font-size: max(11px, min(17px, 100cqi / 60)); }
+.pages { height: 100%; overflow: auto; padding: 1.2em 1em 4em 0.4em; font-size: max(11px, min(17px, 100cqi / 43)); }
 /* The text column sits in the middle of the script, as on a screenplay
    page, while the margin on its right keeps room for the notes. */
 .act { border-left: 2px solid transparent; width: fit-content; margin: 0 auto; }
@@ -172,12 +172,12 @@ a.row { color: inherit; text-decoration: none; }
 /* A page of the screenplay ends: its number on the right, as printed. */
 /* A page of the screenplay ends: a grey gap between two sheets, the new page's
    number at the right edge of the text, as printed. Same columns as .beat. */
-.page-break { display: grid; grid-template-columns: 3em 60ch 16em; gap: 0 1em; margin: 0.4em 0 1.2em; padding: 0.35em 0; background: var(--tint); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.page-break { display: grid; grid-template-columns: 3em 60ch; gap: 0 1em; margin: 0.4em 0 1.2em; padding: 0.35em 0; background: var(--tint); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .page-break span { grid-column: 2; justify-self: end; color: var(--ink); }
 .slug { display: flex; align-items: center; gap: 1em; margin: 1.2em 0 0.9em; font-weight: 700; break-after: avoid; }
 .slug .grip { flex: none; width: 3.75em; font-size: 0.8em; text-align: right; color: var(--mute); font-weight: 400; }
 .slug .title { flex: 1; min-width: 0; font-weight: 700; text-transform: uppercase; }
-.beat { display: grid; grid-template-columns: 3em 60ch 16em; /* 60 characters: a screenplay's action line, 6in of Courier 12 */ gap: 0 1em; padding: 0.2em 0; margin-bottom: 0.8em; border-radius: 3px; break-inside: avoid; }
+.beat { display: grid; grid-template-columns: 3em 60ch; /* 60 characters: a screenplay's action line, 6in of Courier 12 */ gap: 0 1em; padding: 0.2em 0; margin-bottom: 0.8em; border-radius: 3px; break-inside: avoid; }
 .margin { display: flex; justify-content: flex-end; align-items: flex-start; gap: 2px; font-size: 0.8em; padding-top: 0.25em; }
 .margin .n { color: var(--mute); line-height: 1.8em; min-width: 1.4em; text-align: right; }
 .grow { display: grid; border-left: 2px solid transparent; padding-left: 0.5em; margin-left: calc(-0.5em - 2px); }
@@ -206,17 +206,6 @@ a.row { color: inherit; text-decoration: none; }
 .screen > .centered { text-align: center; }
 .screen mark { color: inherit; background: color-mix(in srgb, var(--acc) 30%, transparent); border-radius: 2px; }
 .grow > textarea::placeholder { color: var(--mute); font-style: italic; }
-.notes { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4em; padding-top: 0.3em; font-size: 0.75em; max-width: 30em; }
-.note { display: block; width: 100%; padding: 1px 4px 1px 10px; border-left: 1.5px solid var(--mute); border-radius: 0 3px 3px 0; color: var(--mute); }
-.note b { color: var(--ink); }
-/* The elements stay in the background: their notes show on the beat under
-   the pointer or being written, and on the element lit from the panel. */
-.note { opacity: 0; transition: opacity 0.15s; }
-.beat:hover .note, .beat:focus-within .note, .note.focused { opacity: 1; }
-.note .relation { display: block; }
-.note.warns { border-left-style: dashed; }
-.note.warns .relation { font-style: italic; }
-.note:hover, .note.focused { background: var(--acc-soft); }
 .script .btn.add { display: inline-block; margin: 0 0 0 4em; font-size: 0.8em; }
 
 /* The footer */
