@@ -6,6 +6,11 @@
 //! nonexistent: they are left out of [`Story::live`], hence out of the
 //! numbering and of the dependency engine.
 //!
+//! A scene can have variants: sibling scenes that tell it another way, one
+//! of them shown at a time, the others hidden. A hidden variant is left out
+//! as an archived block is, but not binned. A branch names a choice of
+//! variants across the story; adopting it keeps those and deletes the rest.
+//!
 //! The JSON of a [`Story`] is the file format, for the browser's storage as
 //! for export and import.
 
@@ -52,7 +57,7 @@ impl Level {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub id: u64,
     #[serde(default)]
@@ -63,6 +68,15 @@ pub struct Node {
     pub archived: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Node>,
+    /// For a variant, the scene it is a variant of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<u64>,
+    /// For a variant, its name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// A variant not shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 impl Node {
@@ -78,7 +92,17 @@ impl Node {
             Level::Beat => "",
         };
         let children = level.child().map(|l| vec![Node::fresh(l)]).unwrap_or_default();
-        Node { id, title: title.into(), text: String::new(), archived: false, children }
+        Node { id, title: title.into(), children, ..Node::default() }
+    }
+
+    /// Whether it counts: neither archived nor a hidden variant.
+    pub fn counts(&self) -> bool {
+        !self.archived && !self.hidden
+    }
+
+    /// A copy of it and of all below it, under new ids.
+    fn copy(&self) -> Node {
+        Node { id: fastrand::u64(1..1 << 53), children: self.children.iter().map(Node::copy).collect(), ..self.clone() }
     }
 }
 
@@ -90,6 +114,18 @@ pub struct Story {
     /// The readers' notes, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reviews: Vec<Review>,
+    /// The choices of variants kept under a name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<Branch>,
+}
+
+/// A choice of variants across the story, under a name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Branch {
+    pub id: u64,
+    pub name: String,
+    /// The variant shown in each scene that has some.
+    pub picks: Vec<u64>,
 }
 
 /// A reader's comment on a passage of a beat, open until someone resolves
@@ -160,7 +196,13 @@ pub struct Live {
 impl Story {
     /// One act holding one scene holding one empty beat.
     pub fn blank() -> Story {
-        let mut story = Story { format: FORMAT, title: "Sans titre".into(), acts: Vec::new(), reviews: Vec::new() };
+        let mut story = Story {
+            format: FORMAT,
+            title: "Sans titre".into(),
+            acts: Vec::new(),
+            reviews: Vec::new(),
+            branches: Vec::new(),
+        };
         story.add(None, None);
         story
     }
@@ -348,7 +390,7 @@ impl Story {
     /// The living blocks, in story order: each before its children.
     pub fn live(&self) -> Vec<Live> {
         fn walk(nodes: &[Node], depth: usize, parent: Option<u64>, prefix: &str, out: &mut Vec<Live>) {
-            for (number, n) in nodes.iter().filter(|n| !n.archived).enumerate().map(|(i, n)| (i + 1, n)) {
+            for (number, n) in nodes.iter().filter(|n| n.counts()).enumerate().map(|(i, n)| (i + 1, n)) {
                 let label = if depth == 0 { roman(number) } else { format!("{prefix}.{number}") };
                 out.push(Live { id: n.id, level: Level::of_depth(depth), parent, number, label: label.clone() });
                 walk(&n.children, depth + 1, Some(n.id), &label, out);
@@ -359,11 +401,117 @@ impl Story {
         out
     }
 
+    /// The variants of the scene `id`, itself included, the first one
+    /// first: one when it has none.
+    pub fn variants(&self, id: u64) -> Vec<u64> {
+        let Some(first) = self.find(id).map(|n| n.of.unwrap_or(id)) else { return Vec::new() };
+        let mut out = vec![first];
+        out.extend(self.subtree_all().filter(|n| n.of == Some(first)).map(|n| n.id));
+        out
+    }
+
+    /// Every block, in story order, whatever its state.
+    fn subtree_all(&self) -> impl Iterator<Item = &Node> {
+        fn walk<'a>(nodes: &'a [Node], out: &mut Vec<&'a Node>) {
+            for n in nodes {
+                out.push(n);
+                walk(&n.children, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.acts, &mut out);
+        out.into_iter()
+    }
+
+    /// The variant shown in each scene that has some.
+    pub fn picks(&self) -> Vec<u64> {
+        self.subtree_all()
+            .filter(|n| n.of.is_none() && self.variants(n.id).len() > 1)
+            .filter_map(|n| self.variants(n.id).into_iter().find(|&v| self.find(v).is_some_and(|v| !v.hidden)))
+            .collect()
+    }
+
+    /// Adds a variant of the scene `id`, a copy of it, and shows it in its
+    /// place. Returns its id.
+    pub fn add_variant(&mut self, id: u64) -> Option<u64> {
+        let first = self.variants(id).first().copied()?;
+        let count = self.variants(id).len();
+        let mut copy = self.find(id)?.copy();
+        (copy.of, copy.name) = (Some(first), format!("Variante {}", count + 1));
+        let new = copy.id;
+        let path = self.path(id)?;
+        let (&i, parent) = path.split_last()?;
+        self.list_mut(parent).insert(i + 1, copy);
+        self.find_mut(id)?.hidden = true;
+        Some(new)
+    }
+
+    /// Names the variant `id`.
+    pub fn name_variant(&mut self, id: u64, name: &str) {
+        if let Some(n) = self.find_mut(id).filter(|n| n.of.is_some()) {
+            n.name = name.into();
+        }
+    }
+
+    /// Adds a variant of the scene `id`, as [`Story::add_variant`], and a
+    /// branch of its name that holds the choice of variants made with it.
+    pub fn branch_off(&mut self, id: u64) -> Option<u64> {
+        let v = self.add_variant(id)?;
+        let name = self.find(v)?.name.clone();
+        self.branches.push(Branch { id: fastrand::u64(1..1 << 53), name, picks: self.picks() });
+        Some(v)
+    }
+
+    /// Shows the variant `id` in the place of the one shown.
+    pub fn show_variant(&mut self, id: u64) {
+        let shown = self.variants(id).into_iter().find(|&v| self.find(v).is_some_and(|v| !v.hidden));
+        let Some(shown) = shown.filter(|&s| s != id) else { return };
+        let mut node = self.remove(id).expect("a variant of a scene there");
+        node.hidden = false;
+        let path = self.path(shown).expect("the variant shown");
+        let (&i, parent) = path.split_last().expect("a path is never empty");
+        let list = self.list_mut(parent);
+        list.insert(i + 1, node);
+        list[i].hidden = true;
+    }
+
+    /// Shows each of the variants `picks` that is still there.
+    pub fn show_branch(&mut self, picks: &[u64]) {
+        for &p in picks {
+            if self.find(p).is_some() {
+                self.show_variant(p);
+            }
+        }
+    }
+
+    /// Keeps the variants `picks` for good: each is shown and becomes the
+    /// scene, its other variants deleted. Branches lose the choices that no
+    /// longer are, and go when none is left.
+    pub fn adopt(&mut self, picks: &[u64]) {
+        for &p in picks {
+            if self.find(p).is_none() {
+                continue;
+            }
+            self.show_variant(p);
+            for v in self.variants(p).into_iter().filter(|&v| v != p) {
+                self.remove(v);
+            }
+            let node = self.find_mut(p).expect("shown");
+            (node.of, node.name) = (None, String::new());
+        }
+        let mut branches = std::mem::take(&mut self.branches);
+        branches.retain_mut(|b| {
+            b.picks.retain(|&p| self.variants(p).len() > 1);
+            !b.picks.is_empty()
+        });
+        self.branches = branches;
+    }
+
     /// The archived blocks, as the bin lists them: each topmost one, not
     /// what lies below it.
     pub fn archived(&self) -> Vec<(u64, Level)> {
         fn walk(nodes: &[Node], depth: usize, out: &mut Vec<(u64, Level)>) {
-            for n in nodes {
+            for n in nodes.iter().filter(|n| !n.hidden) {
                 if n.archived {
                     out.push((n.id, Level::of_depth(depth)));
                 } else {
@@ -410,15 +558,43 @@ mod tests {
 
     /// Two acts; the first holds scenes 2 and 5, of beats 3, 4 and 6.
     fn story() -> Story {
-        let beat =
-            |id| Node { id, title: String::new(), text: format!("beat {id}"), archived: false, children: vec![] };
-        let node = |id, children| Node { id, title: format!("n{id}"), text: String::new(), archived: false, children };
+        let beat = |id| Node { id, text: format!("beat {id}"), ..Node::default() };
+        let node = |id, children| Node { id, title: format!("n{id}"), children, ..Node::default() };
         Story {
             format: FORMAT,
             title: "t".into(),
             acts: vec![node(1, vec![node(2, vec![beat(3), beat(4)]), node(5, vec![beat(6)])]), node(7, vec![])],
             reviews: vec![],
+            branches: vec![],
         }
+    }
+
+    #[test]
+    fn a_variant_stands_in_the_place_of_its_scene_and_adopting_it_deletes_the_others() {
+        let mut s = story();
+        let v = s.add_variant(2).unwrap();
+        assert_eq!(s.variants(2), [2, v]);
+        assert_eq!(s.variants(v), [2, v]);
+        assert_eq!(children(&s, 1)[..2], [2, v]);
+        assert_eq!(labels(&s)[1], (v, "I.1".into()));
+        assert!(s.find(v).unwrap().children[0].id != 3, "a variant's beats are its own");
+        assert_eq!(s.picks(), [v]);
+        assert!(s.archived().is_empty(), "a hidden variant is not in the bin");
+        // Moved, the scene shown takes its variants' place along.
+        s.step(5, Side::Before);
+        assert_eq!(children(&s, 1), [2, 5, v]);
+        s.show_variant(2);
+        assert_eq!(children(&s, 1), [5, v, 2]);
+        assert_eq!(s.picks(), [2]);
+        assert_eq!(labels(&s)[1].0, 5);
+        s.branches.push(Branch { id: 1, name: "b".into(), picks: vec![v] });
+        s.show_branch(&[v, 99]);
+        assert_eq!(s.picks(), [v]);
+        s.adopt(&[v]);
+        assert!(s.branches.is_empty(), "a branch with nothing left to choose goes");
+        assert_eq!(children(&s, 1), [5, v]);
+        assert_eq!(s.variants(v), [v]);
+        assert!(s.picks().is_empty() && s.find(2).is_none());
     }
 
     fn labels(s: &Story) -> Vec<(u64, String)> {

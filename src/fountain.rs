@@ -83,7 +83,7 @@ impl Story {
         let mut story = if acts.is_empty() {
             Story::blank()
         } else {
-            Story { format: FORMAT, title: String::new(), acts, reviews: Vec::new() }
+            Story { format: FORMAT, title: String::new(), acts, reviews: Vec::new(), branches: Vec::new() }
         };
         story.title = if title.is_empty() { "Sans titre".into() } else { title };
         story
@@ -91,7 +91,7 @@ impl Story {
 }
 
 fn node(title: &str, text: &str) -> Node {
-    Node { id: fastrand::u64(1..1 << 53), title: title.into(), text: text.into(), archived: false, children: vec![] }
+    Node { id: fastrand::u64(1..1 << 53), title: title.into(), text: text.into(), ..Node::default() }
 }
 
 /// The scene beats go to: the last one, made first if there is none.
@@ -335,12 +335,12 @@ pub fn page_starts(blocks: impl IntoIterator<Item = (u64, usize, bool)>) -> Vec<
 /// one; escape them if it matters.
 pub fn to_fountain(story: &Story) -> String {
     let mut out = format!("Title: {}\n\n", story.title);
-    for act in story.acts.iter().filter(|n| !n.archived) {
+    for act in story.acts.iter().filter(|n| n.counts()) {
         out += &format!("# {}\n\n", act.title);
-        for scene in act.children.iter().filter(|n| !n.archived) {
+        for scene in act.children.iter().filter(|n| n.counts()) {
             let forced = if scene_heading(&scene.title).is_some_and(|h| h == scene.title) { "" } else { "." };
             out += &format!("{forced}{}\n\n", scene.title);
-            for beat in scene.children.iter().filter(|n| !n.archived && !n.text.trim().is_empty()) {
+            for beat in scene.children.iter().filter(|n| n.counts() && !n.text.trim().is_empty()) {
                 out += &format!("{}\n\n", beat.text.trim());
             }
         }

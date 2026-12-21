@@ -127,12 +127,63 @@ fn Scene(id: u64) -> impl IntoView {
                 {field::line(st, Field::Title(id), "title scene-title", "Titre de la scène")}
                 {more(st, id)}
             </div>
+            {variants(st, id)}
             <For each=move || beats.get() key=|id| *id let:beat>
                 {page_break(st, beat)}
                 <Beat id=beat/>
             </For>
             <button class="btn add" on:click=add>"+ beat"</button>
         </section>
+    }
+}
+
+/// Under a scene that has variants, each of them, to show in its place; the
+/// one shown named in a field.
+fn variants(st: State, id: u64) -> impl IntoView {
+    move || {
+        let list: Vec<(u64, String)> = st.story.with(|s| {
+            s.variants(id)
+                .into_iter()
+                .filter_map(|v| {
+                    s.find(v).map(|n| (v, if n.of.is_none() { "Originale".into() } else { n.name.clone() }))
+                })
+                .collect()
+        });
+        (list.len() > 1).then(|| {
+            let chips = list
+                .into_iter()
+                .map(|(v, name)| {
+                    if v != id {
+                        return view! {
+                            <button class="chip" title="Voir cette variante à sa place" on:click=move |_| {
+                                st.edit(|s| s.show_variant(v));
+                                st.reveal(v);
+                            }>{name}</button>
+                        }
+                        .into_any();
+                    }
+                    if st.story.with_untracked(|s| s.find(id).is_some_and(|n| n.of.is_none())) {
+                        return view! { <span class="chip on">{name}</span> }.into_any();
+                    }
+                    view! {
+                        <input class="chip on" prop:value=name aria-label="Nom de la variante"
+                            on:change=move |ev| { let n = event_target_value(&ev); st.edit(|s| s.name_variant(id, n.trim())); }/>
+                    }
+                    .into_any()
+                })
+                .collect_view();
+            view! {
+                <div class="variants">
+                    <span class="mute">"Variantes"</span>
+                    {chips}
+                    <button class="chip" title="Une autre façon d'écrire cette scène" on:click=move |_| {
+                        if let Some(v) = st.edit(|s| s.branch_off(id)) {
+                            st.reveal(v);
+                        }
+                    }>"+"</button>
+                </div>
+            }
+        })
     }
 }
 

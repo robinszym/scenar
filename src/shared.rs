@@ -4,8 +4,8 @@
 //! The document holds the story's title as the root text `title`, and the
 //! root map `nodes` from each block's id to its fields: `level` (0 for an
 //! act, 1 a scene, 2 a beat), `parent` (the parent's id, empty for an act),
-//! `rank` (see [`crate::rank`]), `archived`, and the texts `title` and
-//! `text`.
+//! `rank` (see [`crate::rank`]), `archived`, the texts `title` and `text`,
+//! and for a variant `of`, `name` and `hidden` (see [`crate::model`]).
 //!
 //! A block's place, its parent and rank, is a register that the last writer
 //! wins: a block two people move at once lands in one place, never two, and
@@ -18,6 +18,9 @@
 //! register that the last writer wins, and `from` and `to`, anchors in the
 //! beat's text (see [`Shared::anchor`]) that keep to the passage commented
 //! whatever is written around it.
+//!
+//! The branches are the root map `branches`, from each one's id to its
+//! `name` and `picks`, the ids of its variants joined by commas.
 
 use std::collections::{HashMap, HashSet};
 
@@ -28,7 +31,7 @@ use yrs::{
     StickyIndex, Text, TextPrelim, TextRef, Transact, TransactionMut, Update,
 };
 
-use crate::model::{FORMAT, Node, Review, Story};
+use crate::model::{Branch, FORMAT, Node, Review, Story};
 use crate::rank;
 
 /// The origin of the transactions that apply what came from elsewhere.
@@ -90,6 +93,7 @@ pub struct Shared {
     title: TextRef,
     nodes: MapRef,
     reviews: MapRef,
+    branches: MapRef,
 }
 
 /// A block as the document holds it.
@@ -101,6 +105,9 @@ struct Entry {
     title: String,
     text: String,
     archived: bool,
+    of: Option<u64>,
+    name: String,
+    hidden: bool,
 }
 
 impl Default for Shared {
@@ -133,7 +140,8 @@ impl Shared {
         let title = doc.get_or_insert_text("title");
         let nodes = doc.get_or_insert_map("nodes");
         let reviews = doc.get_or_insert_map("reviews");
-        Shared { doc, title, nodes, reviews }
+        let branches = doc.get_or_insert_map("branches");
+        Shared { doc, title, nodes, reviews, branches }
     }
 
     /// A new document that holds `story`.
@@ -180,6 +188,9 @@ impl Shared {
                     title: e.title.clone(),
                     text: e.text.clone(),
                     archived: e.archived,
+                    of: e.of,
+                    name: e.name.clone(),
+                    hidden: e.hidden,
                     children: if level < 2 { build(below, Some(e.id), level + 1) } else { Vec::new() },
                 })
                 .collect()
@@ -197,7 +208,17 @@ impl Shared {
             })
             .collect();
         reviews.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.id.cmp(&b.id)));
-        Story { format: FORMAT, title: self.title.get_string(&txn), acts: build(&below, None, 0), reviews }
+        let mut branches: Vec<Branch> = self
+            .branches
+            .iter(&txn)
+            .filter_map(|(key, value)| match (key.parse(), value) {
+                (Ok(id), Out::YMap(map)) => Some(branch(&txn, id, &map)),
+                _ => None,
+            })
+            .collect();
+        branches.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+        let acts = build(&below, None, 0);
+        Story { format: FORMAT, title: self.title.get_string(&txn), acts, reviews, branches }
     }
 
     /// Makes the document hold `story`, by the fewest changes: blocks gone
@@ -252,6 +273,16 @@ impl Shared {
             }
             if flag(&txn, &map, "archived") != n.archived {
                 map.insert(&mut txn, "archived", n.archived);
+            }
+            if flag(&txn, &map, "hidden") != n.hidden {
+                map.insert(&mut txn, "hidden", n.hidden);
+            }
+            let was = entry(&txn, n.id, &map);
+            if was.of != n.of {
+                map.insert(&mut txn, "of", n.of.map_or_else(String::new, |o| o.to_string()));
+            }
+            if was.name != n.name {
+                map.insert(&mut txn, "name", n.name.clone());
             }
         }
         // Siblings, list by list: the longest run already in order keeps its
@@ -329,6 +360,29 @@ impl Shared {
                 map.insert(&mut txn, "at", r.at);
             }
         }
+        let gone: Vec<String> = self
+            .branches
+            .keys(&txn)
+            .filter(|k| !story.branches.iter().any(|b| b.id.to_string() == *k))
+            .map(str::to_string)
+            .collect();
+        for key in gone {
+            self.branches.remove(&mut txn, &key);
+        }
+        for b in &story.branches {
+            let map = match self.branches.get(&txn, &b.id.to_string()) {
+                Some(Out::YMap(map)) => map,
+                _ => self.branches.insert(&mut txn, b.id.to_string(), MapPrelim::default()),
+            };
+            let was = branch(&txn, b.id, &map);
+            if was.name != b.name {
+                map.insert(&mut txn, "name", b.name.clone());
+            }
+            if was.picks != b.picks {
+                let picks: Vec<String> = b.picks.iter().map(u64::to_string).collect();
+                map.insert(&mut txn, "picks", picks.join(","));
+            }
+        }
         changes(&txn)
     }
 
@@ -400,7 +454,18 @@ fn entry<T: ReadTxn>(txn: &T, id: u64, map: &MapRef) -> Entry {
         title: string("title"),
         text: string("text"),
         archived: flag(txn, map, "archived"),
+        of: string("of").parse().ok(),
+        name: string("name"),
+        hidden: flag(txn, map, "hidden"),
     }
+}
+
+fn branch<T: ReadTxn>(txn: &T, id: u64, map: &MapRef) -> Branch {
+    let string = |key: &str| match map.get(txn, key) {
+        Some(Out::Any(yrs::Any::String(s))) => s.to_string(),
+        _ => String::new(),
+    };
+    Branch { id, name: string("name"), picks: string("picks").split(',').filter_map(|p| p.parse().ok()).collect() }
 }
 
 /// What the transaction `txn` changed, as an update for the others; `None`
@@ -544,11 +609,18 @@ mod tests {
     }
 
     #[test]
-    fn a_story_round_trips() {
-        let story = crate::example::kerlaz();
+    fn a_story_round_trips_with_its_variants_and_branches() {
+        let mut story = crate::example::kerlaz();
+        let scene = story.acts[0].children[0].id;
+        let v = story.add_variant(scene).unwrap();
+        story.branches.push(Branch { id: 9, name: "Fin sombre".into(), picks: vec![v] });
         let (a, b) = pair(&story);
         assert_eq!(a.read(), story);
         assert_eq!(b.read(), story);
+        story.show_variant(scene);
+        story.branches.clear();
+        a.write(&story);
+        assert_eq!(a.read(), story);
     }
 
     #[test]

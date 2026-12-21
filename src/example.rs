@@ -9,8 +9,7 @@ pub fn kerlaz() -> Story {
         next += 1;
         next
     };
-    let mut beat =
-        |text: &str| Node { id: id(), title: String::new(), text: text.into(), archived: false, children: vec![] };
+    let mut beat = |text: &str| Node { id: id(), text: text.into(), ..Node::default() };
     let i1 = [
         beat(
             "Léa descend du bateau sous la pluie. Sur le quai, une femme en ciré jaune l'attend : @Anne(la voisine), qui gardait le phare depuis la mort du père.",
@@ -48,6 +47,7 @@ pub fn kerlaz() -> Story {
         text: String::new(),
         archived,
         children,
+        ..Node::default()
     };
     let acts = vec![
         {
@@ -68,7 +68,7 @@ pub fn kerlaz() -> Story {
             node("La marée", false, scenes)
         },
     ];
-    Story { format: FORMAT, title: "Le Phare de Kerlaz".into(), acts, reviews: Vec::new() }
+    Story { format: FORMAT, title: "Le Phare de Kerlaz".into(), acts, reviews: Vec::new(), branches: Vec::new() }
 }
 
 #[cfg(test)]

@@ -177,6 +177,13 @@ a.row { color: inherit; text-decoration: none; }
 .slug { display: flex; align-items: center; gap: 1em; margin: 1.2em 0 0.9em; font-weight: 700; break-after: avoid; }
 .slug .grip { flex: none; width: 3.75em; font-size: 0.8em; text-align: right; color: var(--mute); font-weight: 400; }
 .slug .title { flex: 1; min-width: 0; font-weight: 700; text-transform: uppercase; }
+/* A scene's variants, under its heading: the one shown in the accent. */
+.variants { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3em 0.6em; margin: -0.5em 0 0.9em 4em; font-size: 0.8em; }
+.variants .chip { font: inherit; color: var(--mute); background: none; border: 1px solid var(--line); border-radius: 1em; padding: 0 0.7em; cursor: pointer; }
+.variants .chip:hover { color: var(--ink); }
+.variants .chip.on { color: var(--acc); border-color: var(--acc); cursor: text; }
+.variants input.chip { width: 14ch; outline: none; }
+.branch.sel input { color: var(--acc); }
 .beat { display: grid; grid-template-columns: 3em 60ch; /* 60 characters: a screenplay's action line, 6in of Courier 12 */ gap: 0 1em; padding: 0.2em 0; margin-bottom: 0.8em; border-radius: 3px; break-inside: avoid; }
 .margin { display: flex; justify-content: flex-end; align-items: flex-start; gap: 2px; font-size: 0.8em; padding-top: 0.25em; }
 .margin .n { color: var(--mute); line-height: 1.8em; min-width: 1.4em; text-align: right; }

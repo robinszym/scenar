@@ -3,7 +3,7 @@
 //! closed by a click outside, Escape, or the choice made in it.
 
 use leptos::prelude::*;
-use scenar::model::Side;
+use scenar::model::{Level, Side};
 
 use super::timeline::Timeline;
 use crate::state::{Anchor, Popup, State};
@@ -69,6 +69,16 @@ fn menu(st: State, id: u64) -> AnyView {
     ];
     if let Some(child) = level.child() {
         items.push((format!("+ Ajouter {} à la fin", child.indefinite()), Box::new(move || add(Some(id), None))));
+    }
+    if level == Level::Scene {
+        items.push((
+            "⑂ Créer une variante".into(),
+            Box::new(move || {
+                if let Some(v) = st.edit(|s| s.branch_off(id)) {
+                    st.reveal(v);
+                }
+            }),
+        ));
     }
     items.push(("× Archiver".into(), Box::new(move || st.archive(id))));
     view! {

@@ -5,7 +5,10 @@
 use leptos::prelude::*;
 use scenar::diff::{self, Change, Part};
 
+use scenar::model::{Branch, Story};
+
 use crate::state::State;
+use crate::storage;
 
 /// How many beats changed before the tab asks for a version.
 const NUDGE: usize = 8;
@@ -31,7 +34,8 @@ pub fn Versions() -> impl IntoView {
         return view! { <p class="hint">"Les versions sont à qui écrit le scénario."</p> }.into_any();
     }
     if st.link.is_none() {
-        return view! { <p class="hint">"Sauve le scénario (Fichier) pour en garder des versions."</p> }.into_any();
+        return view! { <p class="hint">"Sauve le scénario (Fichier) pour en garder des versions."</p> {branches(st)} }
+            .into_any();
     }
     let name = RwSignal::new(String::new());
     let save = move || {
@@ -88,8 +92,58 @@ pub fn Versions() -> impl IntoView {
             <h3 class="heading">"Versions"</h3>
             <div class="tree">{rows}</div>
         </section>
+        {branches(st)}
     }
     .into_any()
+}
+
+/// The branches: choices of variants kept under a name, to look at or to
+/// adopt, and the choice made now, to keep as one.
+fn branches(st: State) -> impl IntoView {
+    let picks = Memo::new(move |_| st.story.with(Story::picks));
+    let rows = move || {
+        st.story.with(|s| s.branches.clone()).into_iter().map(|b| {
+            let (id, chosen) = (b.id, b.picks.clone());
+            let on = move || picks.with(|p| chosen.iter().all(|c| p.contains(c)));
+            let (see, keep) = (b.picks.clone(), b.picks.clone());
+            view! {
+                <div class="kept branch" class:sel=on>
+                    <input class="title name" prop:value=b.name aria-label="Nom de la branche" on:change=move |ev| {
+                        let name = event_target_value(&ev);
+                        st.edit(|s| s.branches.iter_mut().filter(|b| b.id == id).for_each(|b| b.name = name.trim().into()));
+                    }/>
+                    <button class="btn" title="Montrer ses variantes dans le scénario"
+                        on:click=move |_| st.edit(|s| s.show_branch(&see))>"Voir"</button>
+                    <button class="btn" title="Garder ses variantes pour de bon, supprimer les autres" on:click=move |_| {
+                        if storage::confirm("Adopter cette branche ? Ses variantes deviennent les scènes, les autres variantes de ces scènes sont supprimées.") {
+                            st.edit(|s| s.adopt(&keep));
+                        }
+                    }>"Adopter"</button>
+                    <button class="btn" title="Oublier cette branche (les variantes restent)"
+                        on:click=move |_| st.edit(|s| s.branches.retain(|b| b.id != id))>"×"</button>
+                </div>
+            }
+        }).collect_view()
+    };
+    let keep = move |_| {
+        st.edit(|s| {
+            let name = format!("Branche {}", s.branches.len() + 1);
+            s.branches.push(Branch { id: fastrand::u64(1..1 << 53), name, picks: s.picks() });
+        });
+    };
+    let kept = move || st.story.with(|s| s.branches.iter().any(|b| b.picks == picks.get()));
+    view! {
+        <section>
+            <h3 class="heading">"Branches"</h3>
+            {move || picks.with(Vec::is_empty).then(|| view! {
+                <p class="hint">"Une branche garde un choix de variantes à travers le scénario. Crée une variante d'une scène depuis son menu ⋯ : elle fait aussi une branche."</p>
+            })}
+            {rows}
+            {move || (!picks.with(Vec::is_empty) && !kept()).then(|| view! {
+                <button class="btn" on:click=keep>"Garder le choix actuel comme branche"</button>
+            })}
+        </section>
+    }
 }
 
 fn plural(n: usize) -> &'static str {
