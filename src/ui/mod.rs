@@ -156,6 +156,11 @@ fn File() -> impl IntoView {
                         storage::alert("L'export a échoué.");
                     }
                 }>"Exporter"</button>
+                <button class="btn" title="Le scénario au format standard, à envoyer" on:click=move |_| {
+                    if st.story.with_untracked(|s| storage::export_pdf(s, &st.edition())).is_err() {
+                        storage::alert("L'export PDF a échoué.");
+                    }
+                }>"PDF"</button>
                 <button class="btn" on:click=move |ev| st.toggle_popup(Popup::Bin, &ev)>
                     {move || format!("Bin · {}", archived())}
                 </button>

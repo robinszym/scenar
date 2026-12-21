@@ -140,7 +140,9 @@ fn review_link(st: State) -> AnyView {
 pub fn who(st: State) -> impl IntoView {
     move || match st.me.get().flatten()? {
         None => Some(view! { <a class="btn signin" href=link::sign_in_url()>"Se connecter"</a> }.into_any()),
-        Some(name) => Some(view! { <span class="signin hint" title="Connecté avec login.cheapmo.ch">{name}</span> }.into_any()),
+        Some(name) => {
+            Some(view! { <span class="signin hint" title="Connecté avec login.cheapmo.ch">{name}</span> }.into_any())
+        }
     }
 }
 

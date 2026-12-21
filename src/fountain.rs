@@ -223,6 +223,63 @@ fn character(paragraph: &str) -> Option<String> {
     (layout(paragraph) == "dialogue" && !name.is_empty()).then(|| name.to_uppercase())
 }
 
+/// The width, in characters of Courier 12, of each element's column: an
+/// action line, a heading or a transition takes 60, a dialogue 35, a
+/// parenthetical 25.
+fn width(class: &str) -> usize {
+    match class {
+        "dialogue" => 35,
+        "parenthetical" => 25,
+        _ => 60,
+    }
+}
+
+/// `line` broken between words into lines of `width` characters at most; a
+/// word longer than that is cut. The space French sets before `: ; ? !` and
+/// inside `« »` holds, as a no-break space.
+fn wrap(line: &str, width: usize) -> Vec<String> {
+    let mut line = line.to_string();
+    for (from, to) in [
+        (" :", "\u{a0}:"),
+        (" ;", "\u{a0};"),
+        (" ?", "\u{a0}?"),
+        (" !", "\u{a0}!"),
+        (" »", "\u{a0}»"),
+        ("« ", "«\u{a0}"),
+    ] {
+        line = line.replace(from, to);
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut now = String::new();
+    for word in line.split([' ', '\t']).filter(|w| !w.is_empty()) {
+        let mut word: Vec<char> = word.chars().collect();
+        let used = now.chars().count();
+        if used > 0 && used + 1 + word.len() <= width {
+            now.push(' ');
+        } else if used > 0 {
+            out.push(std::mem::take(&mut now));
+        }
+        while word.len() > width {
+            out.push(word.drain(..width).collect());
+        }
+        now.extend(word);
+    }
+    out.push(now);
+    out
+}
+
+/// A beat as the page sets it, line by line: each line's element (see
+/// [`elements`]) and its text, without the signs of setups and payoffs,
+/// broken to the element's column. The editor counts pages by it and the
+/// PDF prints it, so both break pages alike.
+pub fn set(text: &str) -> Vec<(&'static str, String)> {
+    let plain = crate::engine::plain(text);
+    elements(&plain)
+        .into_iter()
+        .flat_map(|(class, range)| wrap(plain[range].trim(), width(class)).into_iter().map(move |l| (class, l)))
+        .collect()
+}
+
 /// Lines a page holds, in Courier 12 with standard margins: a page is
 /// about a minute of screen time.
 pub const LINES_PER_PAGE: usize = 55;
@@ -230,21 +287,24 @@ pub const LINES_PER_PAGE: usize = 55;
 /// The lines a beat takes on a page, the blank line after it included, and
 /// how many of them are dialogue (character, parenthetical, lines).
 pub fn lines(text: &str) -> (usize, usize) {
-    let (mut all, mut dialogue) = (1, 0);
-    for (class, range) in elements(text) {
-        let width = match class {
-            "" => 60,
-            "dialogue" => 35,
-            "parenthetical" => 25,
-            _ => usize::MAX,
-        };
-        let n = text[range].chars().count().div_ceil(width).max(1);
-        all += n;
-        if matches!(class, "character" | "parenthetical" | "dialogue") {
-            dialogue += n;
-        }
-    }
-    (all, dialogue)
+    let set = set(text);
+    let dialogue = set.iter().filter(|(c, _)| matches!(*c, "character" | "parenthetical" | "dialogue")).count();
+    (set.len() + 1, dialogue)
+}
+
+/// The scenes and beats that exist, in reading order, as [`page_starts`]
+/// takes them: a scene's heading and the blank line after it, a beat's
+/// [`lines`].
+pub fn blocks(story: &Story) -> Vec<(u64, usize, bool)> {
+    story
+        .live()
+        .into_iter()
+        .filter(|n| n.level != Level::Act)
+        .map(|n| match n.level {
+            Level::Scene => (n.id, 2, true),
+            _ => (n.id, story.find(n.id).map_or(2, |b| lines(&b.text).0), false),
+        })
+        .collect()
 }
 
 /// Where pages start: for each block, in reading order, its id, the lines
@@ -377,6 +437,21 @@ mod tests {
         assert_eq!(back.title, "Le Phare");
         assert_eq!(outline(&back), outline(&s));
         assert_eq!(outline(&s)[5].1, "Léa descend.\n\nANNE\n(bas)\nBienvenue.");
+    }
+
+    #[test]
+    fn lines_break_between_words_at_the_column_of_their_element() {
+        assert_eq!(wrap("un deux trois", 7), vec!["un deux", "trois"]);
+        assert_eq!(wrap("abcdefghij", 4), vec!["abcd", "efgh", "ij"]);
+        assert_eq!(
+            wrap("Il dit « oui » : tu viens ?", 11),
+            vec!["Il dit", "«\u{a0}oui\u{a0}»\u{a0}:", "tu viens\u{a0}?"]
+        );
+        let set = set("MARIE\n(bas)\nJe pars demain, avec le @train(TGV) de six heures du matin, seule.");
+        assert_eq!(set[0], ("character", "MARIE".into()));
+        assert_eq!(set[1], ("parenthetical", "(bas)".into()));
+        assert_eq!(set[2], ("dialogue", "Je pars demain, avec le train de".into()));
+        assert!(set[2..].iter().all(|(c, l)| *c == "dialogue" && l.chars().count() <= 35));
     }
 
     #[test]

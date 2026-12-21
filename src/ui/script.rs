@@ -95,7 +95,9 @@ fn Act(id: u64) -> impl IntoView {
 fn page_break(st: State, id: u64) -> impl IntoView {
     move || {
         let page = st.pages.with(|p| p.iter().find(|s| s.0 == id).map(|s| s.1))?;
-        Some(view! { <div class="page-break" aria-label=format!("Page {page}")><span>{format!("{page}.")}</span></div> })
+        Some(
+            view! { <div class="page-break" aria-label=format!("Page {page}")><span>{format!("{page}.")}</span></div> },
+        )
     }
 }
 

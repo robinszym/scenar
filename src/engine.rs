@@ -325,6 +325,19 @@ fn name_length(s: &str) -> usize {
     end
 }
 
+/// `text` as it reads on the page: each setup and payoff by its name alone,
+/// without its sign or its aliases.
+pub fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for m in markers(text) {
+        out.push_str(&text[at..m.span.start]);
+        out.push_str(&m.name);
+        at = m.span.end;
+    }
+    out + &text[at..]
+}
+
 /// The setups and payoffs of `text`. A marker starts a word: `@` or `!`
 /// right after a letter, as in an address or `Bang!`, is plain text.
 fn markers(text: &str) -> Vec<Marker> {
@@ -442,6 +455,14 @@ mod tests {
     fn mentions_are_whole_words_with_accents_and_no_plurals() {
         let t = ["La @clé.", "Les clés, la cle, le porte-clé, CLÉ !clé"];
         assert_eq!(kinds(&t, "clé"), [(Kind::Setup, 0), (Kind::Mention, 1), (Kind::Mention, 1), (Kind::Payoff, 1)]);
+    }
+
+    #[test]
+    fn plain_text_keeps_names_and_drops_signs_and_aliases() {
+        assert_eq!(
+            plain("Un @pistolet(flingue, arme) caché. Bang! Le !pistolet tire."),
+            "Un pistolet caché. Bang! Le pistolet tire."
+        );
     }
 
     #[test]

@@ -173,20 +173,7 @@ impl State {
         let live = Memo::new(move |_| story.with(Story::live));
         let beats: Memo<Vec<u64>> =
             Memo::new(move |_| live.with(|l| l.iter().filter(|n| n.level == Level::Beat).map(|n| n.id).collect()));
-        let pages = Memo::new(move |_| {
-            story.with(|s| {
-                live.with(|l| {
-                    scenar::fountain::page_starts(l.iter().filter(|n| n.level != Level::Act).map(|n| {
-                        let lines = match n.level {
-                            // The heading and the blank line after it, as Durée counts.
-                            Level::Scene => 2,
-                            _ => s.find(n.id).map_or(1, |b| scenar::fountain::lines(&b.text).0),
-                        };
-                        (n.id, lines, n.level == Level::Scene)
-                    }))
-                })
-            })
-        });
+        let pages = Memo::new(move |_| story.with(|s| scenar::fountain::page_starts(scenar::fountain::blocks(s))));
         let analysis = Memo::new(move |_| {
             story.with(|s| {
                 beats.with(|b| engine::analyze(b.iter().map(|&id| s.find(id).map_or("", |n| n.text.as_str()))))
@@ -453,6 +440,24 @@ impl State {
 
     /// Shows the panel on `tab`: its column where there is one, else the
     /// popup, opened from `from`.
+    /// What the script's title page says it is: the version it is, when
+    /// nothing changed since the latest, else the day.
+    pub fn edition(&self) -> String {
+        let unchanged = self.changes.with_untracked(|c| c.count() == 0);
+        match self.against.get_untracked() {
+            Some((v, _)) if unchanged && self.versions.with_untracked(|l| l.last() == Some(&v)) => {
+                if v.name.is_empty() { format!("Version {}", v.n) } else { format!("Version {} · {}", v.n, v.name) }
+            }
+            _ => {
+                let options = js_sys::Object::new();
+                for (k, v) in [("day", "numeric"), ("month", "long"), ("year", "numeric")] {
+                    _ = js_sys::Reflect::set(&options, &k.into(), &v.into());
+                }
+                format!("Version du {}", js_sys::Date::new_0().to_locale_date_string("fr-FR", &options))
+            }
+        }
+    }
+
     /// Shows `tab` in the panel, pulling the panel out.
     pub fn show_tab(&self, tab: Tab) {
         self.tab.set(tab);

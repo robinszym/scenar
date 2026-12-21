@@ -154,12 +154,23 @@ pub fn export_fountain(story: &Story) -> Result<(), JsValue> {
     download(&text, "text/plain", &format!("{}.fountain", file_stem(&story.title)))
 }
 
+/// Downloads the script as a PDF in the standard format, `<title>.pdf`,
+/// `subtitle` under the title on its first page.
+pub fn export_pdf(story: &Story, subtitle: &str) -> Result<(), JsValue> {
+    let bytes = js_sys::Uint8Array::from(scenar::pdf::pdf(story, subtitle).as_slice());
+    save_blob(&js_sys::Array::of1(&bytes).into(), "application/pdf", &format!("{}.pdf", file_stem(&story.title)))
+}
+
 /// Has the browser save `text` as the file `name`.
 fn download(text: &str, mime: &str, name: &str) -> Result<(), JsValue> {
-    let parts = blob_parts(text);
+    save_blob(&blob_parts(text), mime, name)
+}
+
+/// Has the browser save the blob made of `parts` as the file `name`.
+fn save_blob(parts: &JsValue, mime: &str, name: &str) -> Result<(), JsValue> {
     let options = web_sys::BlobPropertyBag::new();
     options.set_type(mime);
-    let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &options)?;
+    let blob = web_sys::Blob::new_with_buffer_source_sequence_and_options(parts, &options)?;
     let url = web_sys::Url::create_object_url_with_blob(&blob)?;
     let a: web_sys::HtmlAnchorElement = window().document().expect("a document").create_element("a")?.dyn_into()?;
     a.set_href(&url);
