@@ -106,10 +106,13 @@ fn block(st: State, b: Block, weight: impl Fn(u64) -> f64 + Copy + Send + Sync +
     });
     view! {
         <div class=format!("cell {level}") style=grow class:sel=move || st.is_selected(id)>
-            <button class="cell-title" title=move || format!("{}{}", number.get(), title()) on:click=move |_| st.reveal(id)>
-                <span class="number">{number}</span>
-                {title}
-            </button>
+            // Only acts are titled: a scene's title would not fit, and Frise lists them.
+            {act.then(|| view! {
+                <button class="cell-title" title=move || format!("{}{}", number.get(), title()) on:click=move |_| st.reveal(id)>
+                    <span class="number">{number}</span>
+                    {title}
+                </button>
+            })}
             <div class="row-of">{b.inner.into_iter().map(|c| block(st, c, weight)).collect_view()}</div>
         </div>
     }

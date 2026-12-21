@@ -12,8 +12,8 @@ pub fn Footer() -> impl IntoView {
     let warnings = move || st.analysis.with(|a| a.warnings.len());
     view! {
         <footer class="footer">
-            <button class="btn" on:click=move |_| st.panel.update(|p| *p = !*p)>
-                {move || format!("{} élément{}", count(), if count() == 1 { "" } else { "s" })}
+            <button class="btn" title="Ce qui est posé (@) puis payé (!) dans le scénario" on:click=move |_| st.show_tab(Tab::Elements)>
+                {move || format!("{} élément{} posé{}", count(), plural(count()), plural(count()))}
                 {move || match warnings() {
                     0 => String::new(),
                     n => format!(" · {n} à revoir"),
@@ -45,4 +45,8 @@ fn new_version(st: State) {
             _ = el.focus();
         }
     });
+}
+
+fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
 }

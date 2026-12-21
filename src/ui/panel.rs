@@ -30,6 +30,7 @@ pub fn Panel() -> impl IntoView {
         Tab::Elements => view! {
             <section>
                 <h3 class="heading">"Éléments"</h3>
+                <p class="legend">"▲ posé (@) · ● mentionné · ■ payé (!)"</p>
                 <Elements/>
             </section>
             <section>

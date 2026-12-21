@@ -8,7 +8,7 @@
 @font-face { font-family: "Courier Prime"; font-style: italic; font-weight: 400; font-display: swap; src: url("fonts/courier-prime-400-italic.woff2") format("woff2"); }
 
 :root {
-  --paper: #ffffff; --side: #f6f6f4; --ink: #111111; --mute: #8a8a8a; --line: #e4e4e2;
+  --paper: #ffffff; --side: #f6f6f4; --ink: #111111; --mute: #6b6b6b; --line: #e4e4e2;
   --acc: #c0262d; --acc-soft: #fbe9e9; --blue: #2f64b0;
   --tint: #ededea; --sel: #d9d9d4;
   --type: "Courier Prime", "Courier New", monospace;
@@ -306,3 +306,11 @@ kbd { font: inherit; font-size: 0.85em; color: var(--mute); text-transform: none
 .screen mark.name { border-bottom: 1px dotted var(--mute); border-radius: 0; }
 .screen mark.name:not(.lit):not(.commented) { background: none; }
 .kept select.pick { max-width: 100%; min-width: 0; }
+/* Versions: the whole name, and a line to type on. */
+.version .label { white-space: normal; overflow: visible; }
+.row.version { height: auto; min-height: 2.1em; padding-top: 3px; padding-bottom: 3px; }
+.panel .kept input.title { border-bottom: 1px solid var(--line); }
+.panel .kept input.title:focus { border-bottom-color: var(--mute); }
+.legend { margin: 0 0 8px; font-size: 0.85em; color: var(--mute); }
+/* The scenes stay as partitions; their titles live in Frise. */
+@media (max-width: 600px) { .arcs { display: none; } }
