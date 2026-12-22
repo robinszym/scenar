@@ -114,6 +114,40 @@ pub fn area(st: State, id: u64) -> impl IntoView {
             prop:readOnly=st.reader
             node_ref=node
             on:input=move |_| typed()
+            on:keydown=move |ev| {
+                let back = ev.key() == "Backspace";
+                if (back || ev.key() == "Delete") && !st.reader && node.get().is_some_and(|el| el.value().is_empty()) {
+                    ev.prevent_default();
+                    drop_empty(st, id, back);
+                }
+            }
+            on:click=move |_| {
+                if let Some(el) = node.get()
+                    && let Some((start, end)) = el.selection()
+                    && start == end
+                {
+                    st.pick_word(id, byte_of(&el.value(), start));
+                }
+            }
         ></textarea>
+    }
+}
+
+/// Removes the empty beat `id`, then puts the caret at the end of the beat
+/// before it (`back`) or at the start of the one after.
+fn drop_empty(st: State, id: u64, back: bool) {
+    let next = st.beats.with_untracked(|b| {
+        let i = b.iter().position(|&x| x == id)?;
+        if back { i.checked_sub(1).and_then(|j| b.get(j)) } else { b.get(i + 1) }.copied()
+    });
+    st.edit(|s| {
+        s.remove(id);
+    });
+    let Some(next) = next else { return };
+    st.select(next);
+    if let Some(el) = super::tools::area(next) {
+        _ = el.focus();
+        let at = if back { el.value().encode_utf16().count() as u32 } else { 0 };
+        _ = el.set_selection_range(at, at);
     }
 }

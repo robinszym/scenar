@@ -225,6 +225,29 @@ pub fn characters(text: &str) -> Vec<String> {
     text.split("\n\n").filter_map(character).collect()
 }
 
+/// The character whose name stands at `byte` of `text`, over their line.
+pub fn cue_at(text: &str, byte: usize) -> Option<String> {
+    let mut start = 0;
+    for paragraph in text.split("\n\n") {
+        let first = paragraph.trim_start_matches('\n');
+        let cue_start = start + paragraph.len() - first.len();
+        let cue_end = cue_start + first.find('\n').unwrap_or(first.len());
+        if (cue_start..=cue_end).contains(&byte) {
+            return character(paragraph);
+        }
+        start += paragraph.len() + 2;
+    }
+    None
+}
+
+/// The first line `name` says in each of their speeches in `text`.
+pub fn lines_of(text: &str, name: &str) -> Vec<String> {
+    text.split("\n\n")
+        .filter(|p| character(p).as_deref() == Some(name))
+        .filter_map(|p| p.trim().lines().skip(1).find(|l| !l.trim().starts_with('(')).map(|l| l.trim().to_string()))
+        .collect()
+}
+
 fn character(paragraph: &str) -> Option<String> {
     let first = paragraph.lines().find(|l| !l.trim().is_empty())?;
     let name = first.trim().trim_start_matches('@').split(['(', '^']).next()?.trim();
@@ -396,6 +419,17 @@ mod tests {
         let mut out = Vec::new();
         walk(&s.acts, 0, &mut out);
         out
+    }
+
+    #[test]
+    fn a_click_on_a_cue_names_the_character_and_their_lines_follow() {
+        let text = "Il entre.\n\nJOJO (V.O.)\n(bas)\nOh non.\n\nFEMME\nMerci.";
+        let at = |w: &str| text.find(w).unwrap();
+        assert_eq!(cue_at(text, at("JOJO") + 2).as_deref(), Some("JOJO"));
+        assert_eq!(cue_at(text, at("FEMME")).as_deref(), Some("FEMME"));
+        assert_eq!(cue_at(text, at("Oh non")), None, "a line is not the cue");
+        assert_eq!(cue_at(text, at("entre")), None, "action has no speaker");
+        assert_eq!(lines_of(text, "JOJO"), ["Oh non."]);
     }
 
     #[test]

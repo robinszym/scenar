@@ -36,6 +36,7 @@ pub fn Panel() -> impl IntoView {
     };
     let body = move || match st.tab.get() {
         Tab::Elements => view! {
+            <Follow/>
             <section>
                 <p class="legend">"▲ posé (@) · ● mentionné · ■ payé (!)"</p>
                 <Elements/>
@@ -47,7 +48,7 @@ pub fn Panel() -> impl IntoView {
         }
         .into_any(),
         Tab::Insert => view! { <section class="toolset"><tools::Insert/></section> }.into_any(),
-        Tab::Cast => view! { <section class="toolset"><tools::Cast/></section> }.into_any(),
+        Tab::Cast => view! { <Follow/> <section class="toolset"><tools::Cast/></section> }.into_any(),
         Tab::Length => view! { <section class="toolset"><tools::Length/></section> }.into_any(),
         Tab::Reviews => view! { <section class="toolset"><super::comments::Comments/></section> }.into_any(),
         Tab::Share => super::share(st),
@@ -145,5 +146,53 @@ fn Warnings() -> impl IntoView {
             })
             .collect_view()
             .into_any()
+    }
+}
+
+/// Where the followed word comes back, one mark each time: the element in
+/// focus on the Éléments tab, the speaker on Personnages.
+#[component]
+fn Follow() -> impl IntoView {
+    let st = expect_context::<State>();
+    let followed = move || -> Option<(String, Vec<(usize, &'static str)>)> {
+        if st.tab.get() == Tab::Elements {
+            let key = st.focus.get()?;
+            st.analysis.with(|a| {
+                let e = a.elements.iter().find(|e| e.key == key)?;
+                Some((e.name.clone(), e.occurrences.iter().map(|o| (o.at.0, o.kind.symbol())).collect()))
+            })
+        } else {
+            let name = st.speaker.get()?;
+            let count = st.beats.with(|b| b.len());
+            let hits = (0..count)
+                .flat_map(|beat| {
+                    let id = st.beats.with(|b| b.get(beat).copied());
+                    let text =
+                        st.story.with(|s| id.and_then(|id| s.find(id)).map(|n| n.text.clone()).unwrap_or_default());
+                    scenar::fountain::lines_of(&text, &name).into_iter().map(move |_| (beat, "—"))
+                })
+                .collect();
+            Some((name, hits))
+        }
+    };
+    let close = move |_| {
+        if st.tab.get_untracked() == Tab::Elements { st.focus.set(None) } else { st.speaker.set(None) }
+    };
+    move || {
+        let (name, hits) = followed()?;
+        let count = hits.len();
+        let marks = hits
+            .into_iter()
+            .map(|(beat, symbol)| view! { <button class="at" on:click=move |_| open(st, beat)>{symbol}" "{st.beat_label(beat)}</button> })
+            .collect_view();
+        Some(view! {
+            <section class="follow">
+                <h3 class="heading">
+                    {name}<span class="mute">" · "{count}" fois"</span>
+                    <button class="close" title="Ne plus suivre" on:click=close>"×"</button>
+                </h3>
+                <span class="flow">{marks}</span>
+            </section>
+        })
     }
 }

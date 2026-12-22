@@ -241,8 +241,6 @@ fn Beat(id: u64) -> impl IntoView {
             on:drop=move |ev| dnd::drop(st, &ev)
             on:click=move |_| st.select(id)
             on:focusin=move |_| st.select(id)
-            on:mouseenter=move |_| st.pointed.set(Some(id))
-            on:mouseleave=move |_| st.pointed.set(None)
         >
             <div class="margin">
                 {more(st, id)}

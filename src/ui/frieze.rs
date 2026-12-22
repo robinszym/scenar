@@ -1,12 +1,10 @@
-//! The frieze: the story as one band, acts partitioned into scenes, each
-//! scene as wide as the text of its beats. Under the band hang the dependencies, from the beat
-//! that sets an element up to each beat that pays it off. A red beat warns;
-//! grey is the selection; a lit dependency is red.
+//! The frieze: a thread across the page, act names over a thin line of
+//! scenes, each scene as long as the text of its beats. The scene you are
+//! in is red.
 
 use std::collections::HashMap;
 
 use leptos::prelude::*;
-use scenar::engine::Dependency;
 use scenar::model::Level;
 
 use crate::state::State;
@@ -59,12 +57,10 @@ pub fn Frieze() -> impl IntoView {
         })
     });
     let weight = move |id: u64| weights.with(|w| w.get(&id).copied().unwrap_or(LEAST_WEIGHT));
-    let total = move || band.with(|b| b.iter().map(|a| weight(a.id)).sum::<f64>()).max(LEAST_WEIGHT);
     view! {
         <div class="frieze">
             <div class="frieze-inner">
                 <div class="band">{move || band.get().into_iter().map(|b| block(st, b, weight)).collect_view()}</div>
-                <Arcs weight=weight total=total/>
             </div>
         </div>
     }
@@ -111,80 +107,4 @@ fn block(st: State, b: Block, weight: impl Fn(u64) -> f64 + Copy + Send + Sync +
         </div>
     }
     .into_any()
-}
-
-/// The dependencies, hanging from the band. Their paths stay put while the
-/// pointer moves over them; the lit ones are drawn again on top.
-#[component]
-fn Arcs(
-    weight: impl Fn(u64) -> f64 + Copy + Send + Sync + 'static,
-    total: impl Fn() -> f64 + Copy + Send + Sync + 'static,
-) -> impl IntoView {
-    let st = expect_context::<State>();
-    // The middle of each beat along the band, by the engine's index.
-    let middles = Memo::new(move |_| {
-        let mut at = 0.0;
-        st.beats.with(|b| {
-            b.iter()
-                .map(|&id| {
-                    let w = weight(id);
-                    at += w;
-                    (at - w / 2.0, w)
-                })
-                .collect::<Vec<_>>()
-        })
-    });
-    let dependencies = Memo::new(move |_| st.analysis.with(|a| a.dependencies()));
-    let path = move |d: &Dependency| -> Option<String> {
-        middles.with(|m| {
-            let (x1, w) = *m.get(d.setup.0)?;
-            let (x2, _) = *m.get(d.payoff.0)?;
-            Some(if d.setup.0 == d.payoff.0 {
-                let r = w * 0.3;
-                format!("M {} 0 C {} 40, {} 40, {} 0", x1 - r, x1 - r, x1 + r, x1 + r)
-            } else {
-                let depth = (30.0 + 170.0 * (x2 - x1).abs() / total()).min(133.0);
-                format!("M {x1} 0 C {x1} {depth}, {x2} {depth}, {x2} 0")
-            })
-        })
-    };
-    let name = move |d: &Dependency| {
-        let element = st.analysis.with(|a| a.elements.get(d.element).map(|e| (e.name.clone(), e.key.clone())));
-        element.unwrap_or_default()
-    };
-    let base = move || {
-        dependencies
-            .get()
-            .into_iter()
-            .filter_map(|d| {
-                let shape = path(&d)?;
-                let (name, key) = name(&d);
-                let tip = format!("{name} : {} → {}", st.beat_label(d.setup.0), st.beat_label(d.payoff.0));
-                Some(view! {
-                    <g>
-                        <path d=shape.clone()/>
-                        <path class="hit" d=shape
-                            on:mouseenter=move |_| if st.hovered.get_untracked() != Some(d) { st.hovered.set(Some(d)) }
-                            on:mouseleave=move |_| st.hovered.set(None)
-                            on:click=move |_| st.toggle_focus(key.clone())>
-                            <title>{tip}</title>
-                        </path>
-                    </g>
-                })
-            })
-            .collect_view()
-    };
-    let lit = move || {
-        dependencies
-            .with(|ds| ds.iter().filter(|d| st.dependency_lit(d)).filter_map(path).collect::<Vec<_>>())
-            .into_iter()
-            .map(|shape| view! { <path class="lit" d=shape/> })
-            .collect_view()
-    };
-    view! {
-        <svg class="arcs" viewBox=move || format!("0 0 {} 100", total()) preserveAspectRatio="none" aria-hidden="true">
-            {base}
-            {lit}
-        </svg>
-    }
 }

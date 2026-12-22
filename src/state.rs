@@ -2,7 +2,7 @@
 //! with the confirmations they need.
 
 use leptos::prelude::*;
-use scenar::engine::{self, Analysis, Dependency, Position};
+use scenar::engine::{self, Analysis, Position};
 use scenar::model::{Level, Live, Side, Story};
 use scenar::shared::{Field, Shared, Splice};
 
@@ -164,10 +164,8 @@ pub struct State {
     pub scrolled_by_page_until: RwSignal<f64>,
     /// The key of the element whose occurrences stay lit.
     pub focus: RwSignal<Option<String>>,
-    /// The dependency under the pointer, lit while it stays there.
-    pub hovered: RwSignal<Option<Dependency>>,
-    /// The beat under the pointer, in the script or the frieze.
-    pub pointed: RwSignal<Option<u64>>,
+    /// The character whose lines the Personnages tab follows.
+    pub speaker: RwSignal<Option<String>>,
     pub popup: RwSignal<Option<(Popup, Anchor)>>,
     /// The tab the panel shows.
     pub tab: RwSignal<Tab>,
@@ -197,7 +195,7 @@ pub struct State {
     /// scene, then the blocks that hold it, up to its act.
     pub path: Memo<Vec<u64>>,
     /// The occurrences lit, by their position and end: every one of the
-    /// focused element, and both ends of the hovered dependency.
+    /// focused element.
     pub lit: Memo<Vec<(Position, usize)>>,
 }
 
@@ -227,7 +225,6 @@ impl State {
         });
         let selected = RwSignal::new(None);
         let focus = RwSignal::new(None::<String>);
-        let hovered = RwSignal::new(None::<Dependency>);
         let live = Memo::new(move |_| story.with(Story::live));
         let beats: Memo<Vec<u64>> =
             Memo::new(move |_| live.with(|l| l.iter().filter(|n| n.level == Level::Beat).map(|n| n.id).collect()));
@@ -256,19 +253,14 @@ impl State {
             })
         });
         let lit = Memo::new(move |_| {
-            let hovered = hovered.get();
             focus.with(|focus| {
                 analysis.with(|a| {
                     let mut lit: Vec<(Position, usize)> = a
                         .elements
                         .iter()
-                        .enumerate()
-                        .flat_map(|(e, el)| {
+                        .flat_map(|el| {
                             let focused = focus.as_deref() == Some(el.key.as_str());
-                            el.occurrences.iter().filter(move |o| {
-                                focused
-                                    || hovered.is_some_and(|d| d.element == e && (o.at == d.setup || o.at == d.payoff))
-                            })
+                            el.occurrences.iter().filter(move |_| focused)
                         })
                         .map(|o| (o.at, o.end))
                         .collect();
@@ -300,8 +292,7 @@ impl State {
             script: NodeRef::new(),
             scrolled_by_page_until: RwSignal::new(0.0),
             focus,
-            hovered,
-            pointed: RwSignal::new(None),
+            speaker: RwSignal::new(None),
             popup: RwSignal::new(None),
             tab: RwSignal::new(Tab::Elements),
             open_version: RwSignal::new(None),
@@ -603,14 +594,6 @@ impl State {
         self.lit.with(|l| l.iter().filter(|((b, _), _)| *b == beat).map(|&((_, start), end)| start..end).collect())
     }
 
-    /// Whether the dependency `d` stands out: both its ends are lit, or one
-    /// stands in the beat under the pointer.
-    pub fn dependency_lit(&self, d: &Dependency) -> bool {
-        let pointed = self.pointed.get().and_then(|id| self.beat_index(id));
-        pointed.is_some_and(|b| d.setup.0 == b || d.payoff.0 == b)
-            || self.lit.with(|l| [d.setup, d.payoff].iter().all(|end| l.iter().any(|(p, _)| p == end)))
-    }
-
     /// Opens `popup` from the element the event `ev` is handled on, or closes
     /// it when it is the one open.
     pub fn toggle_popup(&self, popup: Popup, ev: &web_sys::Event) {
@@ -660,6 +643,27 @@ impl State {
             .live
             .with(|l| l.iter().filter(|n| n.parent == Some(id)).filter_map(|n| self.beat_index(n.id)).collect());
         self.analysis.with(|a| a.warnings.iter().any(|w| beats.contains(&w.beat)))
+    }
+
+    /// Opens the panel on the word at `byte` of the beat `id`, when it comes
+    /// back elsewhere: an element, or the name over a line of dialogue.
+    pub fn pick_word(&self, id: u64, byte: usize) {
+        let Some(beat) = self.beat_index(id) else { return };
+        let key = self.analysis.with_untracked(|a| {
+            a.elements
+                .iter()
+                .find(|e| e.occurrences.iter().any(|o| o.at.0 == beat && (o.at.1..=o.end).contains(&byte)))
+                .map(|e| e.key.clone())
+        });
+        if let Some(key) = key {
+            self.focus.set(Some(key));
+            self.show_tab(Tab::Elements);
+        } else if let Some(name) =
+            self.story.with_untracked(|s| s.find(id).and_then(|n| scenar::fountain::cue_at(&n.text, byte)))
+        {
+            self.speaker.set(Some(name));
+            self.show_tab(Tab::Cast);
+        }
     }
 
     pub fn toggle_focus(&self, key: String) {
