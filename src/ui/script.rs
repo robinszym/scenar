@@ -43,8 +43,11 @@ pub fn Script() -> impl IntoView {
     };
     view! {
         <main class="script">
+            {super::versions::tab_bar(st)}
+            {move || st.open_version.get().map(|n| view! { <super::versions::Opened n=n/> })}
             <div
                 class="pages"
+                class:hidden=move || st.open_version.get().is_some()
                 node_ref=st.script
                 on:scroll=move |_| {
                     st.spy();

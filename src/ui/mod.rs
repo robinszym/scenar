@@ -23,7 +23,7 @@ use leptos::task::spawn_local;
 
 use scenar::shared::Field;
 
-use crate::state::{Popup, State, Tab};
+use crate::state::{Group, Popup, State, Tab};
 use crate::storage;
 
 /// The `⋯` button that opens the actions of the block `id`.
@@ -82,32 +82,37 @@ pub fn App() -> impl IntoView {
                 <span class="end">
                     {timeline::who(st)}
                     <button class="btn" title="Les actes et les scènes" on:click=move |ev| st.toggle_popup(Popup::Timeline, &ev)>
-                        "Frise"
+                        "Plan"
                     </button>
                 </span>
             </header>
             <nav class="side" inert=move || !st.menu.get()>
                 <button class="close" title="Fermer" on:click=move |_| st.menu.set(false)>"×"</button>
-                <div class="side-tabs">
-                    // Insérer is no tab here: its tools stay in view below.
-                    {Tab::ALL
-                        .into_iter()
-                        .filter(|&tab| tab != Tab::Insert)
-                        .map(|tab| {
-                            view! {
-                                <button class="row link" class:sel=move || st.tab.get() == tab
-                                    on:click=move |_| st.show_tab(tab)>
-                                    <span class="label">{tab.name()}</span>
-                                    {(tab == Tab::Versions).then(|| versions::badge(st))}
-                                </button>
-                            }
-                        })
-                        .collect_view()}
-                </div>
-                <section class="side-insert">
-                    <h3 class="heading">"Insérer"</h3>
-                    <div class="toolset"><tools::Insert/></div>
-                </section>
+                // The tabs by moment of the work: a group's name opens its first tab.
+                {Group::ALL
+                    .into_iter()
+                    .map(|group| {
+                        let tabs = group
+                            .tabs()
+                            .iter()
+                            .map(|&tab| {
+                                view! {
+                                    <button class="row link" class:sel=move || st.tab.get() == tab && st.panel.get()
+                                        on:click=move |_| st.show_tab(tab)>
+                                        <span class="label">{tab.name()}</span>
+                                        {(tab == Tab::History).then(|| versions::badge(st))}
+                                    </button>
+                                }
+                            })
+                            .collect_view();
+                        view! {
+                            <section class="side-group">
+                                <button class="heading" on:click=move |_| st.show_tab(group.tabs()[0])>{group.name()}</button>
+                                <div class="side-tabs">{tabs}</div>
+                            </section>
+                        }
+                    })
+                    .collect_view()}
                 <input class="hidden" type="file" accept=".json,application/json,.fountain" node_ref=picker on:change=import/>
             </nav>
             <frieze::Frieze/>
@@ -127,10 +132,10 @@ pub fn App() -> impl IntoView {
 #[derive(Clone, Copy)]
 struct Picker(NodeRef<leptos::html::Input>);
 
-/// The Fichier tab: the title, where the story is kept, the links this
-/// browser opened, and what makes, reads and writes files.
+/// Fichier › Ouvrir: the story here, where it is kept, and the ways to
+/// start another.
 #[component]
-fn File() -> impl IntoView {
+fn Open() -> impl IntoView {
     let st = expect_context::<State>();
     let Picker(picker) = expect_context::<Picker>();
     let archived = move || st.story.with(|s| s.archived().len());
@@ -143,35 +148,10 @@ fn File() -> impl IntoView {
                 <button class="btn" on:click=move |ev| st.toggle_popup(Popup::Bin, &ev)>
                     {move || format!("Corbeille · {}", archived())}
                 </button>
-                <button class="btn" title="Clair / sombre" on:click=move |_| st.dark.update(|d| *d = !*d)>
-                    {move || if st.dark.get() { "☀ Clair" } else { "☾ Sombre" }}
-                </button>
-            </div>
-        </section>
-        {(st.link.is_some()).then(|| view! {
-            <section>
-                <h3 class="heading">"Partager"</h3>
-                {timeline::review_link(st)}
-            </section>
-        })}
-        <section>
-            <h3 class="heading">"Exporter"</h3>
-            <div class="actions">
-                <button class="btn" title="Le scénario au format standard, à envoyer" on:click=move |_| st.export_pdf()>"PDF"</button>
-                <button class="btn" title="Pour Final Draft, Highland, Fade In… (⌘⌥E)" on:click=move |_| {
-                    if st.story.with_untracked(storage::export_fountain).is_err() {
-                        storage::alert("L'export a échoué.");
-                    }
-                }>".fountain"</button>
-                <button class="btn" title="Une copie complète, à réimporter ici" on:click=move |_| {
-                    if st.story.with_untracked(storage::export).is_err() {
-                        storage::alert("L'export a échoué.");
-                    }
-                }>"Sauvegarde (.json)"</button>
             </div>
         </section>
         <section>
-            <h3 class="heading">"Ouvrir"</h3>
+            <h3 class="heading">"Autre scénario"</h3>
             <div class="actions">
                 <button class="btn" on:click=move |_| st.reset()>"Nouveau"</button>
                 <button class="btn" title=".fountain ou sauvegarde .json" on:click=move |_| {
@@ -185,8 +165,44 @@ fn File() -> impl IntoView {
                     on:change=move |ev| storage::set_per_paragraph(event_target_checked(&ev))/>
                 " Importer un beat par paragraphe (sinon un par scène)"
             </label>
-            {timeline::account(st)}
-            {timeline::links(st)}
         </section>
     }
+}
+
+/// Fichier › Exporter.
+fn export(st: State) -> AnyView {
+    view! {
+        <section>
+            <div class="actions">
+                <button class="btn" title="Le scénario au format standard, à envoyer" on:click=move |_| st.export_pdf()>"PDF"</button>
+                <button class="btn" title="Pour Final Draft, Highland, Fade In… (⌘⌥E)" on:click=move |_| {
+                    if st.story.with_untracked(storage::export_fountain).is_err() {
+                        storage::alert("L'export a échoué.");
+                    }
+                }>".fountain"</button>
+                <button class="btn" title="Une copie complète, à réimporter ici" on:click=move |_| {
+                    if st.story.with_untracked(storage::export).is_err() {
+                        storage::alert("L'export a échoué.");
+                    }
+                }>"Sauvegarde (.json)"</button>
+            </div>
+            <p class="hint">"Le PDF suit la mise en page standard d'un scénario : c'est lui qu'on envoie."</p>
+        </section>
+    }
+    .into_any()
+}
+
+/// Relire › Partager: a version, held still, for others to read and
+/// comment; the draft must be saved first.
+fn share(st: State) -> AnyView {
+    if st.link.is_none() {
+        return view! {
+            <section>
+                <p class="hint">"Pour partager, sauve d'abord le scénario : il aura son lien."</p>
+                {timeline::kept(st)}
+            </section>
+        }
+        .into_any();
+    }
+    view! { <section>{timeline::review_link(st)}</section> }.into_any()
 }

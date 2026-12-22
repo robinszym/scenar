@@ -185,8 +185,8 @@ pub fn review_link(st: State) -> AnyView {
     .into_any()
 }
 
-/// Who signed in, or the way to, always in view; nothing if the server
-/// has no accounts.
+/// Who signed in, or the way to, always in view, opening the account and
+/// the theme; the theme alone if the server has no accounts.
 pub fn who(st: State) -> impl IntoView {
     let save = move || {
         (st.owner.get() == Some(None) && st.me.get().flatten().is_some()).then(|| {
@@ -196,71 +196,89 @@ pub fn who(st: State) -> impl IntoView {
             }
         })
     };
-    let name = move || match st.me.get().flatten()? {
-        None => Some(view! { <a class="btn signin" href=link::sign_in_url()>"Se connecter"</a> }.into_any()),
-        Some(name) => {
-            Some(view! { <span class="signin hint" title="Connecté avec login.cheapmo.ch">{name}</span> }.into_any())
+    let name = move || {
+        let label = match st.me.get().flatten() {
+            Some(Some(name)) => name,
+            Some(None) => "Se connecter".to_string(),
+            None => return view! { <button class="btn" title="Clair / sombre" on:click=move |_| theme(st)>{move || mark(st)}</button> }.into_any(),
+        };
+        view! {
+            <button class="signin" title="Le compte et le thème" aria-haspopup="dialog"
+                on:click=move |ev| st.toggle_popup(crate::state::Popup::Account, &ev)>{label}" ▾"</button>
         }
+        .into_any()
     };
     (save, name)
 }
 
-/// Who signed in, and their stories; nothing if the server has no accounts.
-pub fn account(st: State) -> impl IntoView {
-    let me = st.me;
-    let mine = LocalResource::new(link::mine);
-    move || match me.get().flatten() {
-        None => None,
-        Some(None) => Some(
-            view! {
-                <div class="kept">
-                    <a class="btn" href=link::sign_in_url()>"Se connecter"</a>
-                    <span class="hint">"avec ton compte login.cheapmo.ch, pour retrouver tes scénarios"</span>
-                </div>
+fn theme(st: State) {
+    st.dark.update(|d| *d = !*d);
+}
+
+fn mark(st: State) -> &'static str {
+    if st.dark.get() { "☀" } else { "☾" }
+}
+
+/// What opens under the name: the account, then the theme.
+pub fn account(st: State) -> AnyView {
+    let who = match st.me.get_untracked().flatten() {
+        Some(name) => view! {
+            <p class="hint">"Connecté avec login.cheapmo.ch"</p>
+            <b>{name}</b>
+            <a class="item" href="/logout">"Se déconnecter"</a>
+        }
+        .into_any(),
+        None => view! {
+            <a class="item" href=link::sign_in_url()>"Se connecter"</a>
+            <p class="hint">"avec ton compte login.cheapmo.ch, pour retrouver tes scénarios"</p>
+        }
+        .into_any(),
+    };
+    view! {
+        {who}
+        <button class="item" on:click=move |_| theme(st)>
+            {move || if st.dark.get() { "☀ Thème clair" } else { "☾ Thème sombre" }}
+        </button>
+    }
+    .into_any()
+}
+
+/// Fichier › Mes scénarios: those on the account and those this browser
+/// opened, in one list.
+pub fn mine(st: State) -> impl IntoView {
+    let on_account = LocalResource::new(link::mine);
+    let signed_out = move || st.me.get() == Some(None);
+    let rows = move || {
+        let mut list: Vec<(String, String)> = on_account.get().unwrap_or_default();
+        for l in storage::links() {
+            if !list.iter().any(|(id, _)| *id == l.id) {
+                list.push((l.id, l.title));
             }
-            .into_any(),
-        ),
-        Some(Some(name)) => {
-            let rows = mine.get().unwrap_or_default().into_iter().map(|(id, title)| {
+        }
+        if list.is_empty() {
+            return view! { <p class="hint">"Aucun encore : [Sauvegarder] en haut d'un scénario le range ici."</p> }
+                .into_any();
+        }
+        list.into_iter()
+            .map(|(id, title)| {
                 let here = st.link == Some(id.as_str());
                 let title = if title.trim().is_empty() { "Sans titre".to_string() } else { title };
                 view! { <a class="row link" class:sel=here href=format!("/{id}")><span class="label">{title}</span></a> }
-            });
-            Some(
-                view! {
-                    <div class="kept">
-                        <span class="hint">{name}</span>
-                        <a class="btn" href="/logout">"Se déconnecter"</a>
-                    </div>
-                    <div class="row heading">"Mes scénarios"</div>
-                    <div class="tree">{rows.collect_view()}</div>
-                    {move || mine.get().is_some_and(|m| m.is_empty()).then(|| view! {
-                        <p class="hint">"Aucun encore : [Sauvegarder] en haut d'un scénario le range ici."</p>
-                    })}
-                }
-                .into_any(),
-            )
-        }
-    }
-}
-
-/// The links this browser opened.
-pub fn links(st: State) -> impl IntoView {
-    let links = storage::links();
-    (!links.is_empty()).then(|| {
-        let rows = links
-            .into_iter()
-            .map(|l| {
-                let here = st.link == Some(l.id.as_str());
-                let title = if l.title.trim().is_empty() { "Sans titre".to_string() } else { l.title };
-                view! { <a class="row link" class:sel=here href=format!("/{}", l.id)><span class="label">{title}</span></a> }
             })
-            .collect_view();
-        view! {
-            <div class="row heading">"Mes liens"</div>
+            .collect_view()
+            .into_any()
+    };
+    view! {
+        <section>
+            {move || signed_out().then(|| view! {
+                <div class="kept">
+                    <a class="btn" href=link::sign_in_url()>"Se connecter"</a>
+                    <span class="hint">"pour retrouver tes scénarios sur tous tes appareils"</span>
+                </div>
+            })}
             <div class="tree">{rows}</div>
-        }
-    })
+        </section>
+    }
 }
 
 fn row(st: State, n: Live) -> impl IntoView {

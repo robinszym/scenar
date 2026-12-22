@@ -18,6 +18,7 @@ pub fn Popups() -> impl IntoView {
                 Popup::Menu(id) => ("menu", menu(st, id)),
                 Popup::Bin => ("bin", bin(st).into_any()),
                 Popup::Timeline => ("wide chapters", view! { <Timeline/> }.into_any()),
+                Popup::Account => ("account", super::timeline::account(st)),
             };
             view! {
                 <div class="backdrop" on:click=move |_| st.close_popup()></div>

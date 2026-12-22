@@ -40,7 +40,7 @@ pub fn Footer() -> impl IntoView {
 
 /// Opens Versions with the name of the new one to type.
 fn new_version(st: State) {
-    st.show_tab(Tab::Versions);
+    st.show_tab(Tab::History);
     request_animation_frame(|| {
         let input = document().query_selector(".panel input.name").ok().flatten();
         if let Some(el) = input.and_then(|e| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok()) {

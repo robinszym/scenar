@@ -17,19 +17,26 @@ fn open(st: State, beat: usize) {
 #[component]
 pub fn Panel() -> impl IntoView {
     let st = expect_context::<State>();
-    let tabs = Tab::ALL
-        .map(|tab| {
-            view! {
-                <button class="tab" class:on=move || st.tab.get() == tab on:click=move |_| st.tab.set(tab)>
-                    {tab.name()}
-                </button>
-            }
-        })
-        .collect_view();
+    // The tabs of the group open, under its name.
+    let tabs = move || {
+        let group = st.tab.get().group();
+        let tabs = group
+            .tabs()
+            .iter()
+            .map(|&tab| {
+                view! {
+                    <button class="tab" class:on=move || st.tab.get() == tab on:click=move |_| st.tab.set(tab)>
+                        {tab.name()}
+                        {(tab == Tab::History).then(|| super::versions::badge(st))}
+                    </button>
+                }
+            })
+            .collect_view();
+        view! { <h2 class="heading group">{group.name()}</h2> <nav class="tabs">{tabs}</nav> }
+    };
     let body = move || match st.tab.get() {
         Tab::Elements => view! {
             <section>
-                <h3 class="heading">"Éléments"</h3>
                 <p class="legend">"▲ posé (@) · ● mentionné · ■ payé (!)"</p>
                 <Elements/>
             </section>
@@ -43,11 +50,16 @@ pub fn Panel() -> impl IntoView {
         Tab::Cast => view! { <section class="toolset"><tools::Cast/></section> }.into_any(),
         Tab::Length => view! { <section class="toolset"><tools::Length/></section> }.into_any(),
         Tab::Reviews => view! { <section class="toolset"><super::comments::Comments/></section> }.into_any(),
-        Tab::Versions => view! { <super::versions::Versions/> }.into_any(),
-        Tab::File => view! { <super::File/> }.into_any(),
+        Tab::Share => super::share(st),
+        Tab::History => view! { <super::versions::History/> }.into_any(),
+        Tab::Branches => super::versions::branches(st).into_any(),
+        Tab::Pages => super::versions::lock(st).into_any(),
+        Tab::Open => view! { <super::Open/> }.into_any(),
+        Tab::Export => super::export(st),
+        Tab::Mine => super::timeline::mine(st).into_any(),
     };
     view! {
-        <nav class="tabs">{tabs}</nav>
+        {tabs}
         {body}
     }
 }

@@ -1,6 +1,5 @@
-//! The frieze: the story as one band partitioned three times, acts into
-//! scenes into beats, each beat as wide as its text and each block the sum
-//! of what it holds. Under the band hang the dependencies, from the beat
+//! The frieze: the story as one band, acts partitioned into scenes, each
+//! scene as wide as the text of its beats. Under the band hang the dependencies, from the beat
 //! that sets an element up to each beat that pays it off. A red beat warns;
 //! grey is the selection; a lit dependency is red.
 
@@ -77,42 +76,37 @@ fn block(st: State, b: Block, weight: impl Fn(u64) -> f64 + Copy + Send + Sync +
     let id = b.id;
     let grow = move || format!("flex-grow: {}", weight(id));
     let title = move || st.story.with(|s| s.label(id));
-    if b.level == Level::Beat {
-        let warns =
-            move || st.beat_index(id).is_some_and(|k| st.analysis.with(|a| a.warnings.iter().any(|w| w.beat == k)));
+    // A scene is one cell, to click: its beats weigh in its width but show
+    // no marks of their own.
+    if b.level != Level::Act {
+        let warns = move || st.scene_warns(id);
         return view! {
             <button
-                class="cell beat-cell"
+                class="cell scene-cell"
                 style=grow
                 title=move || format!("{} {}", b.label, title())
                 class:warns=warns
-                class:sel=move || st.is_selected(id)
+                class:sel=move || st.is_selected(id) || st.selected.get().is_some_and(|s| st.story.with(|t| t.parent(s) == Some(id)))
                 class:hl=move || st.holds_lit(id)
-                class:pointed=move || st.pointed.get() == Some(id)
                 on:click=move |_| st.reveal(id)
-                on:mouseenter=move |_| st.pointed.set(Some(id))
-                on:mouseleave=move |_| st.pointed.set(None)
             ></button>
         }
         .into_any();
     }
-    let level = if b.level == Level::Act { "act-cell" } else { "scene-cell" };
-    let act = b.level == Level::Act;
     let label = b.label.clone();
-    let number = Signal::derive(move || match act {
-        true if scenar::model::restates(&label, &title()) => String::new(),
-        true => format!("{label} — "),
-        false => format!("{label} "),
-    });
+    let number =
+        Signal::derive(
+            move || {
+                if scenar::model::restates(&label, &title()) { String::new() } else { format!("{label} — ") }
+            },
+        );
     view! {
-        <div class=format!("cell {level}") style=grow class:sel=move || st.is_selected(id)>
-            // Only acts are titled: a scene's title would not fit, and Frise lists them.
-            {act.then(|| view! {
-                <button class="cell-title" title=move || format!("{}{}", number.get(), title()) on:click=move |_| st.reveal(id)>
-                    <span class="number">{number}</span>
-                    {title}
-                </button>
-            })}
+        <div class="cell act-cell" style=grow class:sel=move || st.is_selected(id)>
+            // Only acts are titled: a scene's title would not fit, and Plan lists them.
+            <button class="cell-title" title=move || format!("{}{}", number.get(), title()) on:click=move |_| st.reveal(id)>
+                <span class="number">{number}</span>
+                {title}
+            </button>
             <div class="row-of">{b.inner.into_iter().map(|c| block(st, c, weight)).collect_view()}</div>
         </div>
     }

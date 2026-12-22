@@ -19,34 +19,78 @@ pub enum Popup {
     Bin,
     /// The acts and scenes, big, to jump to one.
     Timeline,
+    /// The account and the theme, under the name.
+    Account,
 }
 
-/// The tabs of the panel.
+/// The tabs of the panel, each in one of the menu's four groups.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
+    Insert,
     /// The elements and the warnings.
     Elements,
-    Insert,
     Cast,
     Length,
     Reviews,
+    Share,
+    History,
+    Branches,
+    Pages,
+    Open,
+    Export,
+    Mine,
+}
+
+impl Tab {
+    pub fn name(self) -> &'static str {
+        match self {
+            Tab::Insert => "Insérer",
+            Tab::Elements => "Éléments",
+            Tab::Cast => "Personnages",
+            Tab::Length => "Durée",
+            Tab::Reviews => "Commentaires",
+            Tab::Share => "Partager",
+            Tab::History => "Historique",
+            Tab::Branches => "Branches",
+            Tab::Pages => "Pages",
+            Tab::Open => "Ouvrir",
+            Tab::Export => "Exporter",
+            Tab::Mine => "Mes scénarios",
+        }
+    }
+
+    pub fn group(self) -> Group {
+        Group::ALL.into_iter().find(|g| g.tabs().contains(&self)).unwrap_or(Group::Write)
+    }
+}
+
+/// The menu's groups, one per moment of the work.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Group {
+    Write,
+    Review,
     Versions,
     File,
 }
 
-impl Tab {
-    pub const ALL: [Tab; 7] =
-        [Tab::Elements, Tab::Insert, Tab::Cast, Tab::Length, Tab::Reviews, Tab::Versions, Tab::File];
+impl Group {
+    pub const ALL: [Group; 4] = [Group::Write, Group::Review, Group::Versions, Group::File];
 
     pub fn name(self) -> &'static str {
         match self {
-            Tab::Elements => "Éléments",
-            Tab::Insert => "Insérer",
-            Tab::Cast => "Personnages",
-            Tab::Length => "Durée",
-            Tab::Reviews => "Commentaires",
-            Tab::Versions => "Versions",
-            Tab::File => "Fichier",
+            Group::Write => "Écrire",
+            Group::Review => "Relire",
+            Group::Versions => "Versions",
+            Group::File => "Fichier",
+        }
+    }
+
+    pub fn tabs(self) -> &'static [Tab] {
+        match self {
+            Group::Write => &[Tab::Insert, Tab::Elements, Tab::Cast, Tab::Length],
+            Group::Review => &[Tab::Reviews, Tab::Share],
+            Group::Versions => &[Tab::History, Tab::Branches, Tab::Pages],
+            Group::File => &[Tab::Open, Tab::Export, Tab::Mine],
         }
     }
 }
@@ -125,6 +169,8 @@ pub struct State {
     pub popup: RwSignal<Option<(Popup, Anchor)>>,
     /// The tab the panel shows.
     pub tab: RwSignal<Tab>,
+    /// The version open in place of the draft, read only; `None`: the draft.
+    pub open_version: RwSignal<Option<u32>>,
     /// Whether the drawers are out: the menu on the left, the panel on the
     /// right. They open over the page, which never moves.
     pub menu: RwSignal<bool>,
@@ -254,6 +300,7 @@ impl State {
             pointed: RwSignal::new(None),
             popup: RwSignal::new(None),
             tab: RwSignal::new(Tab::Elements),
+            open_version: RwSignal::new(None),
             menu: RwSignal::new(false),
             panel: RwSignal::new(false),
             drafting: RwSignal::new(None),

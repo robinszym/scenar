@@ -27,14 +27,16 @@ pub fn badge(st: State) -> impl IntoView {
     }
 }
 
+/// The Historique tab: keep the story as a new version, and the versions
+/// kept, each opening in place of the draft.
 #[component]
-pub fn Versions() -> impl IntoView {
+pub fn History() -> impl IntoView {
     let st = expect_context::<State>();
     if st.reader {
         return view! { <p class="hint">"Les versions sont à qui écrit le scénario."</p> }.into_any();
     }
     if st.link.is_none() {
-        return view! { <p class="hint">"Sauve le scénario (Fichier) pour en garder des versions."</p> {branches(st)} }
+        return view! { <p class="hint">"Sauve le scénario (Fichier › Ouvrir) pour en garder des versions."</p> }
             .into_any();
     }
     let name = RwSignal::new(String::new());
@@ -51,7 +53,7 @@ pub fn Versions() -> impl IntoView {
         }
     };
     let rows = move || {
-        let on = st.against.with(|a| a.as_ref().map(|(v, _)| v.n));
+        let on = st.open_version.get();
         st.versions
             .get()
             .into_iter()
@@ -61,8 +63,8 @@ pub fn Versions() -> impl IntoView {
                 let title = if v.name.is_empty() { "Sans nom".to_string() } else { v.name.clone() };
                 let by = if v.by.is_empty() { String::new() } else { format!(" · {}", v.by) };
                 view! {
-                    <button class="row link version" class:sel=on == Some(n) title="Comparer le scénario à cette version"
-                        on:click=move |_| st.compare(v.clone())>
+                    <button class="row link version" class:sel=on == Some(n) title="Ouvrir cette version, en lecture"
+                        on:click=move |_| st.open_version.set(Some(n))>
                         <span class="number">{format!("v{n}")}</span>
                         <span class="label">{title}</span>
                         <span class="mute">{super::comments::when(v.at)}{by}</span>
@@ -92,15 +94,13 @@ pub fn Versions() -> impl IntoView {
             <h3 class="heading">"Versions"</h3>
             <div class="tree">{rows}</div>
         </section>
-        {branches(st)}
-        {lock(st)}
     }
     .into_any()
 }
 
 /// Locking the pages, for a production: their numbers hold from then on,
 /// and what is revised since is starred in the PDF.
-fn lock(st: State) -> impl IntoView {
+pub fn lock(st: State) -> impl IntoView {
     let locked = move || st.story.with(|s| s.lock.as_ref().map(|l| l.version));
     let unlock = move |_| {
         if storage::confirm("Déverrouiller les pages ? Elles seront renumérotées 1, 2, 3…") {
@@ -109,7 +109,6 @@ fn lock(st: State) -> impl IntoView {
     };
     view! {
         <section>
-            <h3 class="heading">"Pages"</h3>
             {move || match locked() {
                 None => view! {
                     <p class="hint">"Une fois le tournage préparé, verrouille les pages : chacune garde son numéro, ce qui s'ajoute va sur des pages 12A, 12B, et les révisions sont marquées d'une * dans le PDF."</p>
@@ -126,7 +125,7 @@ fn lock(st: State) -> impl IntoView {
 
 /// The branches: choices of variants kept under a name, to look at or to
 /// adopt, and the choice made now, to keep as one.
-fn branches(st: State) -> impl IntoView {
+pub fn branches(st: State) -> impl IntoView {
     let picks = Memo::new(move |_| st.story.with(Story::picks));
     let rows = move || {
         st.story.with(|s| s.branches.clone()).into_iter().map(|b| {
@@ -161,7 +160,6 @@ fn branches(st: State) -> impl IntoView {
     let kept = move || st.story.with(|s| s.branches.iter().any(|b| b.picks == picks.get()));
     view! {
         <section>
-            <h3 class="heading">"Branches"</h3>
             {move || picks.with(Vec::is_empty).then(|| view! {
                 <p class="hint">"Une branche garde un choix de variantes à travers le scénario. Crée une variante d'une scène depuis son menu ⋯ : elle fait aussi une branche."</p>
             })}
@@ -224,4 +222,126 @@ pub fn what_changed(st: State, id: u64, open: RwSignal<bool>) -> impl IntoView {
         })
     };
     view! { {shown} {gone} }
+}
+
+/// Above the page, on a story's link: the draft, then the versions, newest
+/// first, each opening in place of the draft, and one to make.
+pub fn tab_bar(st: State) -> impl IntoView {
+    move || {
+        (st.link.is_some() && !st.reader).then(|| {
+            let draft = move || {
+                let n = st.changes.with(|c| c.count());
+                if n > 0 { format!("Brouillon · {n}") } else { "Brouillon".to_string() }
+            };
+            let tabs = move || {
+                st.versions
+                    .get()
+                    .into_iter()
+                    .rev()
+                    .map(|v| {
+                        let n = v.n;
+                        let title = if v.name.is_empty() { format!("v{n}") } else { format!("v{n} · {}", v.name) };
+                        view! {
+                            <button class="vtab" class:on=move || st.open_version.get() == Some(n) title=title
+                                on:click=move |_| st.open_version.set(Some(n))>{format!("v{n}")}</button>
+                        }
+                    })
+                    .collect_view()
+            };
+            view! {
+                <nav class="vtabs" aria-label="Versions">
+                    <button class="vtab draft" class:on=move || st.open_version.get().is_none()
+                        on:click=move |_| st.open_version.set(None)>{draft}</button>
+                    {tabs}
+                    <button class="btn" title="Garder le scénario tel qu'il est comme nouvelle version"
+                        on:click=move |_| st.save_version(String::new())>"+ version"</button>
+                </nav>
+            }
+        })
+    }
+}
+
+/// The version open, read only, set side by side against another: before
+/// on the left, after on the right, as GitHub shows a commit. No colour:
+/// what went is grey and struck, what came is in ink with a + in the margin.
+#[component]
+pub fn Opened(n: u32) -> impl IntoView {
+    let st = expect_context::<State>();
+    let Some(id) = st.link else { return ().into_any() };
+    let base = RwSignal::new(st.versions.with_untracked(|l| l.iter().rev().map(|v| v.n).find(|&m| m < n)));
+    let texts = LocalResource::new(move || {
+        let base = base.get();
+        async move {
+            let now = crate::link::version(id, n).await?;
+            let then = match base {
+                Some(m) => Some(crate::link::version(id, m).await?),
+                None => None,
+            };
+            let text = |s: &Story| scenar::fountain::to_fountain(s);
+            Some((then.as_ref().map(text), text(&now)))
+        }
+    });
+    let meta = move || {
+        st.versions.with(|l| l.iter().find(|v| v.n == n).cloned()).map(|v| {
+            let name = if v.name.is_empty() { String::new() } else { format!(" « {} »", v.name) };
+            let by = if v.by.is_empty() { String::new() } else { format!(" · {}", v.by) };
+            format!("Version {n}{name} · {}{by} · lecture seule", super::comments::when(v.at))
+        })
+    };
+    let options = move || {
+        st.versions
+            .get()
+            .into_iter()
+            .rev()
+            .filter(|v| v.n != n)
+            .map(|v| view! { <option value=v.n.to_string() selected=move || base.get() == Some(v.n)>{format!("v{}", v.n)}</option> })
+            .collect_view()
+    };
+    let rows = move || {
+        let Some(Some((then, now))) = texts.get() else {
+            return view! { <p class="hint">"Chargement…"</p> }.into_any();
+        };
+        let rows = match then {
+            Some(then) => diff::rows(&then, &now),
+            None => now.lines().map(|l| diff::Row::Same(l.to_string())).collect(),
+        };
+        rows.into_iter()
+            .map(|r| match r {
+                diff::Row::Same(t) => view! {
+                    <div class="drow same"><div class="l">{t.clone()}</div><div class="r">{t}</div></div>
+                }
+                .into_any(),
+                diff::Row::Changed(l, r) => {
+                    let (no_l, no_r) = (l.is_none(), r.is_none());
+                    view! {
+                        <div class="drow changed">
+                            <del class="l" class:empty=no_l>{l}</del>
+                            <ins class="r" class:empty=no_r>{r}</ins>
+                        </div>
+                    }
+                    .into_any()
+                }
+            })
+            .collect_view()
+            .into_any()
+    };
+    view! {
+        <div class="opened">
+            <div class="opened-head">
+                <span class="hint">{meta}</span>
+                <label class="hint">"Comparée à "
+                    <select class="pick" on:change=move |ev| base.set(event_target_value(&ev).parse().ok())>
+                        <option value="" selected=move || base.get().is_none()>"rien (la lire seule)"</option>
+                        {options}
+                    </select>
+                </label>
+                <button class="btn" on:click=move |_| st.open_version.set(None)>"Revenir au brouillon"</button>
+            </div>
+            <div class="diff" class:single=move || base.get().is_none()>
+                {move || base.get().map(|m| view! { <div class="drow legend"><div class="l">{format!("v{m}")}</div><div class="r">{format!("v{n}")}</div></div> })}
+                {rows}
+            </div>
+        </div>
+    }
+    .into_any()
 }
