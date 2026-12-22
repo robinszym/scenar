@@ -50,6 +50,7 @@ pub fn Panel() -> impl IntoView {
         Tab::Cast => view! { <Follow/> <section class="toolset"><tools::Cast/></section> }.into_any(),
         Tab::Length => view! { <section class="toolset"><tools::Length/></section> }.into_any(),
         Tab::Reviews => view! { <section class="toolset"><super::comments::Comments/></section> }.into_any(),
+        Tab::Check => view! { <Check/> }.into_any(),
         Tab::Share => super::share(st),
         Tab::History => view! { <super::versions::History/> }.into_any(),
         Tab::Branches => super::versions::branches(st).into_any(),
@@ -160,6 +161,56 @@ fn Warnings() -> impl IntoView {
     }
 }
 
+/// What to put right before sending the script, each a click away.
+#[component]
+fn Check() -> impl IntoView {
+    let st = expect_context::<State>();
+    let faults = Memo::new(move |_| st.story.with(scenar::check::check));
+    let rows = move || {
+        let faults = faults.get();
+        if faults.is_empty() {
+            return view! { <p class="empty">"Rien à corriger : le scénario peut partir."</p> }.into_any();
+        }
+        faults
+            .into_iter()
+            .map(|f| {
+                let place = f.block.and_then(|id| st.live_node(id)).map(|n| n.label);
+                let go = move |_| match f.block {
+                    Some(id) => st.reveal(id),
+                    None => st.show_tab(Tab::Open),
+                };
+                view! {
+                    <button class="warning" on:click=go>
+                        <span>{f.what}</span>
+                        <span class="where">{place.unwrap_or_else(|| "Titre".into())}</span>
+                    </button>
+                }
+            })
+            .collect_view()
+            .into_any()
+    };
+    view! {
+        <section>
+            <p class="mute">"Ce qui se verrait dans le PDF : répliques sans texte, scènes sans titre, beats vides…"</p>
+            {rows}
+        </section>
+    }
+}
+
+/// Where the script leaves, how much there is to put right, a click away.
+pub(super) fn to_check(st: State) -> impl IntoView {
+    move || {
+        let n = st.story.with(|s| scenar::check::check(s).len());
+        (!st.reader && n > 0).then(|| {
+            view! {
+                <button class="warning" on:click=move |_| st.show_tab(Tab::Check)>
+                    <span>{format!("{n} point{} à vérifier avant d'envoyer", if n > 1 { "s" } else { "" })}</span>
+                </button>
+            }
+        })
+    }
+}
+
 /// Where the followed word comes back, one mark each time: the element in
 /// focus on the Éléments tab, the speaker on Personnages.
 #[component]
@@ -191,6 +242,7 @@ fn Follow() -> impl IntoView {
     };
     move || {
         let (name, hits) = followed()?;
+        let speaker = (st.tab.get_untracked() == Tab::Cast).then(|| name.clone());
         let count = hits.len();
         let marks = hits
             .into_iter()
@@ -203,6 +255,12 @@ fn Follow() -> impl IntoView {
                     <button class="close" title="Ne plus suivre" on:click=close>"×"</button>
                 </h3>
                 <span class="flow">{marks}</span>
+                {speaker.map(|who| view! {
+                    <div class="actions">
+                        <button class="btn" title="Le scénario en PDF, ses répliques surlignées : pour qui le joue"
+                            on:click=move |_| st.export_pdf(Some(who.clone()))>"PDF surligné"</button>
+                    </div>
+                })}
             </section>
         })
     }

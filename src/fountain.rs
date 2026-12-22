@@ -248,10 +248,28 @@ pub fn lines_of(text: &str, name: &str) -> Vec<String> {
         .collect()
 }
 
-fn character(paragraph: &str) -> Option<String> {
+/// The bytes of each speech of `name` in `text`, their name over it included.
+pub fn speeches(text: &str, name: &str) -> Vec<Range<usize>> {
+    let mut start = 0;
+    let mut out = Vec::new();
+    for p in text.split("\n\n") {
+        if character(p).as_deref() == Some(name) {
+            out.push(start..start + p.len());
+        }
+        start += p.len() + 2;
+    }
+    out
+}
+
+pub(crate) fn character(paragraph: &str) -> Option<String> {
     let first = paragraph.lines().find(|l| !l.trim().is_empty())?;
-    let name = first.trim().trim_start_matches('@').split(['(', '^']).next()?.trim();
-    (layout(paragraph) == "dialogue" && !name.is_empty()).then(|| name.to_uppercase())
+    let name = cue(first);
+    (layout(paragraph) == "dialogue" && !name.is_empty()).then_some(name)
+}
+
+/// The character a cue names: `MARIE` for `@Marie (V.O.)`.
+pub(crate) fn cue(line: &str) -> String {
+    line.trim().trim_start_matches('@').split(['(', '^']).next().unwrap_or("").trim().to_uppercase()
 }
 
 /// The width, in characters of Courier 12, of each element's column: an
@@ -430,6 +448,8 @@ mod tests {
         assert_eq!(cue_at(text, at("Oh non")), None, "a line is not the cue");
         assert_eq!(cue_at(text, at("entre")), None, "action has no speaker");
         assert_eq!(lines_of(text, "JOJO"), ["Oh non."]);
+        let said: Vec<&str> = speeches(text, "FEMME").into_iter().map(|r| &text[r]).collect();
+        assert_eq!(said, ["FEMME\nMerci."]);
     }
 
     #[test]

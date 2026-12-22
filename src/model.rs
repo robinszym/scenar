@@ -18,6 +18,8 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::shared::Splice;
+
 /// The version of the file format this code writes and reads.
 pub const FORMAT: u32 = 1;
 
@@ -170,6 +172,13 @@ pub struct Review {
     /// When it was written, in milliseconds since the epoch.
     #[serde(default)]
     pub at: f64,
+    /// What a suggestion would put in the place of the passage, empty to cut
+    /// it; `None` for a comment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggest: Option<String>,
+    /// Once a suggestion is accepted, the passage it replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
 }
 
 impl Review {
@@ -185,6 +194,8 @@ impl Review {
             text: text.into(),
             done: false,
             at,
+            suggest: None,
+            was: None,
         }
     }
 
@@ -192,6 +203,21 @@ impl Review {
     pub fn reply(to: &Review, author: &str, text: &str, at: f64) -> Review {
         Review { reply_to: Some(to.id), from: 0, to: 0, ..Review::new(to.beat, 0, 0, author, text, at) }
     }
+}
+
+/// Where the bytes `from..to` of the text `then` stand in `now`, the same
+/// letters rewritten around: where the edits between the two take them, else
+/// where they read the same if at one place only.
+pub fn locate(then: &str, from: usize, to: usize, now: &str) -> Option<(usize, usize)> {
+    let passage = then.get(from..to).filter(|p| !p.is_empty())?;
+    let drift = Splice::between(then, now);
+    let (a, b) = (drift.map(from), drift.map(to));
+    if now.get(a..b) == Some(passage) {
+        return Some((a, b));
+    }
+    let mut hits = now.match_indices(passage);
+    let (at, _) = hits.next()?;
+    hits.next().is_none().then_some((at, at + passage.len()))
 }
 
 /// Before or after a block, where a moved block lands.
@@ -566,6 +592,70 @@ impl Story {
         self.branches = branches;
     }
 
+    /// Puts `with` in the place of the bytes `from..to` of the beat `beat`,
+    /// the comments on it keeping to their passages.
+    fn rewrite(&mut self, beat: u64, from: usize, to: usize, with: &str) {
+        let Some(node) = self.find_mut(beat) else { return };
+        let mut text = node.text.clone();
+        text.replace_range(from..to, with);
+        let edit = Splice::between(&node.text, &text);
+        node.text = text;
+        for r in self.reviews.iter_mut().filter(|r| r.beat == beat) {
+            (r.from, r.to) = (edit.map(r.from), edit.map(r.to));
+        }
+    }
+
+    /// Accepts the suggestion `id`: its text takes the place of the passage,
+    /// which it keeps. Returns whether it could.
+    pub fn accept(&mut self, id: u64) -> bool {
+        let Some(r) = self.reviews.iter().find(|r| r.id == id && r.was.is_none()).cloned() else { return false };
+        let was = self.find(r.beat).and_then(|n| n.text.get(r.from..r.to)).map(str::to_string);
+        let (Some(with), Some(was)) = (r.suggest, was.filter(|w| !w.is_empty())) else { return false };
+        self.rewrite(r.beat, r.from, r.to, &with);
+        let review = self.reviews.iter_mut().find(|x| x.id == id).expect("found above");
+        (review.from, review.to) = (r.from, r.from + with.len());
+        (review.done, review.was) = (true, Some(was));
+        true
+    }
+
+    /// Opens again a suggestion settled; accepted, the passage it replaced
+    /// comes back, unless it was rewritten since. Returns whether it could.
+    pub fn reopen(&mut self, id: u64) -> bool {
+        let Some(r) = self.reviews.iter().find(|r| r.id == id).cloned() else { return false };
+        if let Some(was) = &r.was {
+            if self.find(r.beat).and_then(|n| n.text.get(r.from..r.to)) != r.suggest.as_deref() {
+                return false;
+            }
+            self.rewrite(r.beat, r.from, r.to, was);
+        }
+        let review = self.reviews.iter_mut().find(|x| x.id == id).expect("found above");
+        if let Some(was) = &r.was {
+            (review.from, review.to) = (r.from, r.from + was.len());
+        }
+        (review.done, review.was) = (false, None);
+        true
+    }
+
+    /// Takes in the thread of `head`, a comment on this story as it was in
+    /// `then`, with its replies; its passage is found again if it can be.
+    /// Returns whether it was.
+    pub fn take_in(&mut self, then: &Story, head: u64) -> bool {
+        let mut found = false;
+        for r in then.reviews.iter().filter(|r| r.id == head || r.reply_to == Some(head)) {
+            let mut r = r.clone();
+            if r.id == head {
+                let text = |s: &Story| s.find(r.beat).map(|n| n.text.clone()).unwrap_or_default();
+                let at = locate(&text(then), r.from, r.to, &text(self));
+                found = at.is_some();
+                (r.from, r.to) = at.unwrap_or((0, 0));
+            }
+            if !self.reviews.iter().any(|x| x.id == r.id) {
+                self.reviews.push(r);
+            }
+        }
+        found
+    }
+
     /// The archived blocks, as the bin lists them: each topmost one, not
     /// what lies below it.
     pub fn archived(&self) -> Vec<(u64, Level)> {
@@ -668,6 +758,64 @@ mod tests {
         assert_eq!(children(&s, 1), [5, v]);
         assert_eq!(s.variants(v), [v]);
         assert!(s.picks().is_empty() && s.find(2).is_none());
+    }
+
+    /// A suggestion on the bytes `from..to` of the beat `beat`.
+    fn suggestion(beat: u64, from: usize, to: usize, with: &str) -> Review {
+        Review { suggest: Some(with.into()), ..Review::new(beat, from, to, "Ana", "", 1.0) }
+    }
+
+    #[test]
+    fn an_accepted_suggestion_replaces_its_passage_and_reopened_gives_it_back() {
+        let mut s = story();
+        s.find_mut(3).unwrap().text = "Léa entre vite et sort.".into();
+        let at = |s: &Story, w: &str| s.find(3).unwrap().text.find(w).unwrap();
+        let (a, b) = (at(&s, "vite"), at(&s, " et sort"));
+        let r = suggestion(3, a, b, "à pas lents");
+        let id = r.id;
+        s.reviews = vec![r, Review::new(3, b + 4, b + 8, "Bo", "Où ?", 2.0)];
+        assert!(s.accept(id));
+        assert_eq!(s.find(3).unwrap().text, "Léa entre à pas lents et sort.");
+        assert_eq!(s.reviews[0].was.as_deref(), Some("vite"));
+        let on = |s: &Story, i: usize| s.find(3).unwrap().text[s.reviews[i].from..s.reviews[i].to].to_string();
+        assert_eq!((on(&s, 0).as_str(), on(&s, 1).as_str()), ("à pas lents", "sort"));
+        assert!(!s.accept(id), "once");
+        assert!(s.reopen(id));
+        assert_eq!(s.find(3).unwrap().text, "Léa entre vite et sort.");
+        assert_eq!((on(&s, 0).as_str(), on(&s, 1).as_str(), s.reviews[0].done), ("vite", "sort", false));
+        // Rewritten since, it does not come back over what was written.
+        s.accept(id);
+        let from = s.reviews[0].from;
+        s.find_mut(3).unwrap().text.replace_range(from..from + 2, "A");
+        assert!(!s.reopen(id));
+    }
+
+    #[test]
+    fn a_suggestion_can_cut_its_passage() {
+        let mut s = story();
+        let r = suggestion(3, 0, 5, "");
+        let id = r.id;
+        s.reviews.push(r);
+        assert!(s.accept(id));
+        assert_eq!(s.find(3).unwrap().text, "3");
+        assert!(s.reopen(id));
+        assert_eq!(s.find(3).unwrap().text, "beat 3");
+    }
+
+    #[test]
+    fn a_comment_on_an_earlier_version_finds_its_passage_again() {
+        assert_eq!(locate("a bc d", 2, 4, "a bc d"), Some((2, 4)));
+        assert_eq!(locate("a bc d", 2, 4, "Là, a bc d !"), Some((7, 9)), "with text around");
+        assert_eq!(locate("a bc d", 2, 4, "a bX d"), None, "rewritten");
+        assert_eq!(locate("a bc d", 2, 4, "bc, X bc"), None, "at two places");
+        let (mut then, mut now) = (story(), story());
+        now.find_mut(3).unwrap().text = "Un beat 3 de plus".into();
+        let r = suggestion(3, 0, 4, "BEAT");
+        let id = r.id;
+        then.reviews = vec![r.clone(), Review::reply(&r, "Bo", "Oui", 2.0)];
+        assert!(now.take_in(&then, id) && now.reviews.len() == 2);
+        assert!(now.accept(id));
+        assert_eq!(now.find(3).unwrap().text, "Un BEAT 3 de plus");
     }
 
     fn labels(s: &Story) -> Vec<(u64, String)> {

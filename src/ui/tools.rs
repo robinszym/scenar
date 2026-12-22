@@ -113,7 +113,7 @@ fn run(st: State, tool: Tool) {
         Tool::Transition => new_beat(st, "COUPE SUR :", 11),
         Tool::Parenthetical => in_beat(st, "\n()", 1),
         Tool::Dialogue => in_beat(st, "\n", 0),
-        Tool::Comment => super::comments::start(st),
+        Tool::Comment => super::comments::start(st, false),
         Tool::Export => {
             if st.story.with_untracked(storage::export_fountain).is_err() {
                 storage::alert("L'export a échoué.");
@@ -242,7 +242,8 @@ pub fn Insert() -> impl IntoView {
     }
 }
 
-/// Who speaks, the most talkative first; a click gives them the next line.
+/// Who speaks, the most talkative first; a click highlights their lines in
+/// the script, and `+` gives them the next one.
 #[component]
 pub fn Cast() -> impl IntoView {
     let st = expect_context::<State>();
@@ -277,17 +278,29 @@ pub fn Cast() -> impl IntoView {
         }
         cast.into_iter()
             .map(|(name, lines, scenes)| {
-                let who = name.clone();
+                let (who, next) = (name.clone(), name.clone());
+                let on = {
+                    let name = name.clone();
+                    move || st.speaker.with(|s| s.as_ref() == Some(&name))
+                };
+                let follow = move |_| {
+                    st.speaker.update(|s| *s = if s.as_ref() == Some(&who) { None } else { Some(who.clone()) })
+                };
                 let plural = |n: usize| if n > 1 { "s" } else { "" };
                 view! {
-                    <button class="tool" title="Lui donner la réplique"
-                        on:mousedown=|ev| ev.prevent_default()
-                        on:click=move |_| speak(st, who.clone())>
-                        <span class="name">{name}</span>
-                        <span class="mute">
-                            {format!("{lines} réplique{} · {scenes} scène{}", plural(lines), plural(scenes))}
-                        </span>
-                    </button>
+                    <div class="speaker" class:on=on>
+                        <button class="tool" title="Surligner ses répliques" on:click=follow>
+                            <span class="name">{name}</span>
+                            <span class="mute">
+                                {format!("{lines} réplique{} · {scenes} scène{}", plural(lines), plural(scenes))}
+                            </span>
+                        </button>
+                        {(!st.reader).then(|| view! {
+                            <button class="at" title="Lui donner la réplique" aria-label="Lui donner la réplique"
+                                on:mousedown=|ev| ev.prevent_default()
+                                on:click=move |_| speak(st, next.clone())>"+"</button>
+                        })}
+                    </div>
                 }
             })
             .collect_view()

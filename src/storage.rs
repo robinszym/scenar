@@ -223,10 +223,17 @@ pub fn export_fountain(story: &Story) -> Result<(), JsValue> {
 }
 
 /// Downloads the script as a PDF in the standard format, `<title>.pdf`,
-/// `subtitle` under the title on its first page.
-pub fn export_pdf(story: &Story, subtitle: &str, revised: &std::collections::HashSet<u64>) -> Result<(), JsValue> {
-    let bytes = js_sys::Uint8Array::from(scenar::pdf::pdf(story, subtitle, revised).as_slice());
-    save_blob(&js_sys::Array::of1(&bytes).into(), "application/pdf", &format!("{}.pdf", file_stem(&story.title)))
+/// `subtitle` under the title on its first page; for a `speaker`, their
+/// lines highlighted, `<title>-<speaker>.pdf`.
+pub fn export_pdf(
+    story: &Story,
+    subtitle: &str,
+    revised: &std::collections::HashSet<u64>,
+    speaker: Option<&str>,
+) -> Result<(), JsValue> {
+    let bytes = js_sys::Uint8Array::from(scenar::pdf::pdf(story, subtitle, revised, speaker).as_slice());
+    let name = file_stem(&format!("{} {}", story.title, speaker.unwrap_or_default()));
+    save_blob(&js_sys::Array::of1(&bytes).into(), "application/pdf", &format!("{name}.pdf"))
 }
 
 /// Has the browser save `text` as the file `name`.

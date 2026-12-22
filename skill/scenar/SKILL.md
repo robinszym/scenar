@@ -101,7 +101,7 @@ Le JSON contient `title`, puis `acts` → `children` (les scènes) → `children
 
 - Change `text` ou `title`. Tu peux aussi ajouter, retirer ou déplacer des blocs dans les listes.
 - Un nouveau bloc reçoit un `id` neuf, tiré au hasard entre 1 et 2⁵³, différent de tous les autres. Une nouvelle scène contient au moins un beat, et un nouvel acte au moins une scène.
-- Ne touche pas à `format`, ni à `reviews`. `reviews` contient les commentaires des relecteurs : lis-les, ils disent souvent ce qu'il faut changer.
+- Ne touche pas à `format`, ni à `reviews`. `reviews` contient les commentaires des relecteurs : lis-les, ils disent souvent ce qu'il faut changer. Un commentaire qui a un champ `suggest` est une réécriture proposée du passage : c'est à l'utilisateur de l'accepter ou de la refuser dans la page.
 - `archived: true` met un bloc de côté sans le supprimer.
 
 `push` n'envoie que ce que tu as changé depuis ton `pull`, et le serveur le fusionne avec ce que les autres ont écrit entre-temps. Personne ne perd son texte. Fais quand même des `pull` / `push` rapprochés, et refais un `pull` avant de reprendre un fichier ancien.

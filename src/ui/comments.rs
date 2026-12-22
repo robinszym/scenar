@@ -1,7 +1,12 @@
 //! Comments, as in Google Docs: a passage selected in a beat, a comment on
 //! it in the margin across from it, a thread of replies, and a resolve
 //! that takes it out of the margin. The tab lists them all.
+//!
+//! A suggestion is a comment that says what to put in the place of the
+//! passage: whoever writes the story accepts it, and the text changes, or
+//! refuses it.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use leptos::prelude::*;
@@ -9,6 +14,7 @@ use scenar::model::{Level, Review};
 use wasm_bindgen::JsCast;
 
 use super::tools::{area, current, document};
+use super::versions;
 use crate::link::{self, byte_of};
 use crate::state::{State, Tab};
 use crate::storage;
@@ -29,8 +35,9 @@ pub(super) fn when(at: f64) -> String {
 }
 
 /// Starts a comment on the passage selected in the beat the reader is in,
-/// or on the whole beat when nothing is selected.
-pub fn start(st: State) {
+/// or on the whole beat when nothing is selected; with `suggest`, a
+/// suggestion of what to put in its place.
+pub fn start(st: State, suggest: bool) {
     let Some(beat) = current(st, Level::Beat) else { return };
     let text = st.story.with_untracked(|s| s.find(beat).map(|n| n.text.clone())).unwrap_or_default();
     let (from, to) = area(beat)
@@ -38,9 +45,12 @@ pub fn start(st: State) {
         .map(|(a, b)| (byte_of(&text, a), byte_of(&text, b)))
         .filter(|(a, b)| a < b)
         .unwrap_or((0, text.len()));
+    if suggest && from == to {
+        return;
+    }
     st.close_popup();
     st.active.set(None);
-    st.drafting.set(Some((beat, from, to)));
+    st.drafting.set(Some((beat, from, to, suggest)));
     st.show_tab(Tab::Reviews);
     set_timeout(
         || {
@@ -78,7 +88,7 @@ pub fn at_caret(st: State, id: u64) {
 /// whether it is the comment opened.
 pub fn spans(st: State, id: u64) -> Vec<(std::ops::Range<usize>, bool)> {
     let active = st.active.get();
-    let draft = st.drafting.get().filter(|d| d.0 == id).map(|(_, a, b)| (a..b, true));
+    let draft = st.drafting.get().filter(|d| d.0 == id).map(|(_, a, b, _)| (a..b, true));
     st.story.with(|s| {
         s.reviews
             .iter()
@@ -130,22 +140,95 @@ fn compose(
 /// The comment being written, if one is.
 fn draft(st: State) -> impl IntoView {
     move || {
-        let (beat, from, to) = st.drafting.get()?;
-        let quote = st.story.with_untracked(|s| s.find(beat).map(|n| n.text.get(from..to).unwrap_or("").to_string()));
-        let send = move |text: String| {
-            let review = Review::new(beat, from, to, &author(), &text, js_sys::Date::now());
+        let (beat, from, to, suggest) = st.drafting.get()?;
+        let quote = st
+            .story
+            .with_untracked(|s| s.find(beat).and_then(|n| n.text.get(from..to)).unwrap_or_default().to_string());
+        let send = move |text: String, suggest: Option<String>| {
+            let review = Review { suggest, ..Review::new(beat, from, to, &author(), &text, js_sys::Date::now()) };
             let id = review.id;
             st.edit(|s| s.reviews.push(review));
             st.drafting.set(None);
             st.active.set(Some(id));
         };
-        Some(view! {
-            <div class="comment draft on" on:click=|ev| ev.stop_propagation()>
-                <div class="comment-head">{name_field()}</div>
-                <q>{quote}</q>
-                {compose("Commentaire…", "Commenter", send, move || st.drafting.set(None))}
+        let cancel = move || st.drafting.set(None);
+        if suggest {
+            return Some(rewrite(quote, send, cancel).into_any());
+        }
+        Some(
+            view! {
+                <div class="comment draft on" on:click=|ev| ev.stop_propagation()>
+                    <div class="comment-head">{name_field()}</div>
+                    <q>{quote}</q>
+                    {compose("Commentaire…", "Commenter", move |text| send(text, None), cancel)}
+                </div>
+            }
+            .into_any(),
+        )
+    }
+}
+
+/// The passage `quote` to rewrite in place, and why, if one wishes; ⌘↩
+/// sends, Escape gives up.
+fn rewrite(
+    quote: String,
+    send: impl Fn(String, Option<String>) + Copy + 'static,
+    cancel: impl Fn() + Copy + 'static,
+) -> impl IntoView {
+    let (text, why) = (RwSignal::new(quote.clone()), RwSignal::new(String::new()));
+    let quote = StoredValue::new(quote);
+    let same = move || quote.with_value(|q| text.with(|t| t == q));
+    let go = move || {
+        if !same() {
+            send(why.get_untracked().trim().to_string(), Some(text.get_untracked()));
+        }
+    };
+    let keys = move |ev: web_sys::KeyboardEvent| {
+        ev.stop_propagation();
+        if ev.key() == "Enter" && (ev.meta_key() || ev.ctrl_key()) {
+            ev.prevent_default();
+            go();
+        } else if ev.key() == "Escape" {
+            cancel();
+        }
+    };
+    let rows = quote.with_value(|q| (q.chars().count() / 34 + q.lines().count() + 1).clamp(2, 14));
+    view! {
+        <div class="comment draft on" on:click=|ev| ev.stop_propagation()>
+            <div class="comment-head">{name_field()}</div>
+            <textarea class="rewrite" rows=rows aria-label="Ta réécriture du passage; vide pour le couper"
+                prop:value=text.get_untracked()
+                on:input=move |ev| text.set(event_target_value(&ev)) on:keydown=keys></textarea>
+            {move || (!same()).then(|| view! { <div class="was">{quote.with_value(|q| versions::words(q, &text.get()))}</div> })}
+            <textarea rows="1" placeholder="Pourquoi ? (facultatif)" aria-label="Pourquoi, facultatif"
+                on:input=move |ev| why.set(event_target_value(&ev)) on:keydown=keys></textarea>
+            <div class="comment-actions">
+                <button class="btn" disabled=same on:click=move |_| go()>"Suggérer"</button>
+                <button class="at" on:click=move |_| cancel()>"Annuler"</button>
             </div>
-        })
+        </div>
+    }
+}
+
+/// What a suggestion turns `quote` into, and once settled, how.
+fn suggested(r: &Review, quote: &str) -> Option<impl IntoView + use<>> {
+    let to = r.suggest.as_deref()?;
+    let outcome = r.done.then(|| if r.was.is_some() { "Acceptée" } else { "Refusée" });
+    Some(view! {
+        <div class="was">{versions::words(r.was.as_deref().unwrap_or(quote), to)}</div>
+        {outcome.map(|o| view! { <span class="mute">{o}</span> })}
+    })
+}
+
+/// The buttons that settle a suggestion.
+fn settle(accept: impl Fn() + 'static, refuse: impl Fn() + 'static) -> impl IntoView {
+    view! {
+        <div class="comment-actions">
+            <button class="btn" title="Mettre ce texte à la place du passage"
+                on:click=move |ev| { ev.stop_propagation(); accept(); }>"Accepter"</button>
+            <button class="at" title="Garder le passage tel qu'il est"
+                on:click=move |ev| { ev.stop_propagation(); refuse(); }>"Refuser"</button>
+        </div>
     }
 }
 
@@ -172,10 +255,24 @@ pub fn Card(id: u64, #[prop(optional)] jump: bool) -> impl IntoView {
             st.reveal(beat);
         }
     };
+    let close = move || {
+        st.edit(|s| s.reviews.iter_mut().filter(|r| r.id == id).for_each(|r| r.done = true));
+        st.active.set(None);
+    };
+    let accept = move || {
+        if st.edit(|s| s.accept(id)) {
+            st.active.set(None);
+        } else {
+            storage::alert("Ce passage n'est plus dans le texte : reprends la suggestion à la main.");
+        }
+    };
     let resolve = move |ev: web_sys::MouseEvent| {
         ev.stop_propagation();
-        st.edit(|s| s.reviews.iter_mut().filter(|r| r.id == id).for_each(|r| r.done = !r.done));
-        st.active.set(None);
+        if thread.with_untracked(|t| t.0.as_ref().is_some_and(|r| !r.done)) {
+            close();
+        } else if !st.edit(|s| s.reopen(id)) {
+            storage::alert("Le passage a été réécrit depuis : corrige-le à la main.");
+        }
     };
     let remove = move |ev: web_sys::MouseEvent| {
         ev.stop_propagation();
@@ -192,9 +289,12 @@ pub fn Card(id: u64, #[prop(optional)] jump: bool) -> impl IntoView {
     move || {
         let (Some(head), quote, replies) = thread.get() else { return None };
         let done = head.done;
-        // A reader resolves nothing and deletes only what they wrote.
-        let resolves = !st.reader;
-        let deletes = !st.reader || head.author == author();
+        // A reader settles nothing, nor deletes: names are not checked, so
+        // nothing says a comment is theirs. An open suggestion has its buttons.
+        let writer = !st.reader;
+        let resolves = writer && (done || head.suggest.is_none());
+        let settles = writer && !done && head.suggest.is_some();
+        let undo = if head.was.is_some() { "Rouvrir et remettre l'ancien passage" } else { "Rouvrir" };
         let replies = replies
             .into_iter()
             .map(|r| {
@@ -209,18 +309,20 @@ pub fn Card(id: u64, #[prop(optional)] jump: bool) -> impl IntoView {
         Some(view! {
             <div class="comment" class:on=on class:done=done on:click=open>
                 <div class="comment-head">
-                    <b>{head.author}</b>
+                    <b>{head.author.clone()}</b>
                     <span class="mute">{when(head.at)}</span>
                     {resolves.then(|| view! {
-                        <button class="at" title=if done { "Rouvrir" } else { "Résoudre" } on:click=resolve>
+                        <button class="at" title=if done { undo } else { "Résoudre" } on:click=resolve>
                             {if done { "↺" } else { "✓" }}
                         </button>
                     })}
-                    {deletes.then(|| view! { <button class="at" title="Supprimer" on:click=remove>"×"</button> })}
+                    {writer.then(|| view! { <button class="at" title="Supprimer" on:click=remove>"×"</button> })}
                 </div>
-                {(!quote.is_empty()).then(|| view! { <q>{quote}</q> })}
-                <p>{head.text}</p>
+                {suggested(&head, &quote)}
+                {(!quote.is_empty() && head.suggest.is_none()).then(|| view! { <q>{quote}</q> })}
+                {(!head.text.is_empty()).then(|| view! { <p>{head.text}</p> })}
                 {replies}
+                {settles.then(|| settle(accept, close))}
                 {move || (on() && !done).then(|| compose("Répondre…", "Répondre", reply, move || st.active.set(None)))}
             </div>
         })
@@ -255,7 +357,7 @@ pub fn Comments() -> impl IntoView {
     let tool = super::tools::comment_shortcut();
     view! {
         <p class="mute">
-            "Sélectionne un passage, puis « + Commenter » dans la marge, ou "<kbd>{tool}</kbd>"."
+            "Sélectionne un passage, puis « + Commenter » ("<kbd>{tool}</kbd>") ou « + Suggérer » une réécriture."
         </p>
         <div class="comment-tabs">
             <button class="at" class:sel=move || !resolved.get() on:click=move |_| resolved.set(false)>
@@ -277,7 +379,8 @@ pub fn Comments() -> impl IntoView {
 /// What the readers of the review link said, read from the version it
 /// opens, oldest first: the comments written there since it was kept, not
 /// those it kept from the story; a click goes to the passage in the story as it is,
-/// if it is still there.
+/// if it is still there. Settled, one leaves this list for the story's own
+/// resolved comments, with its replies.
 fn feedback(st: State) -> impl IntoView {
     let fetched = LocalResource::new(move || {
         let at = st.review.get().and_then(|(_, n)| n).zip(st.link);
@@ -286,6 +389,7 @@ fn feedback(st: State) -> impl IntoView {
             link::version(id, n).await.map(|story| (n, story))
         }
     });
+    let settled = Memo::new(move |_| st.story.with(|s| s.reviews.iter().map(|r| r.id).collect::<HashSet<u64>>()));
     let reply = |r: Review| {
         view! {
             <div class="reply">
@@ -298,7 +402,13 @@ fn feedback(st: State) -> impl IntoView {
         let (n, mut story) = fetched.get().flatten()?;
         let kept = st.versions.with(|l| l.iter().find(|v| v.n == n).map_or(0.0, |v| v.at));
         story.reviews.retain(|r| r.at > kept);
-        let heads = story.reviews.iter().filter(|r| r.reply_to.is_none()).cloned().map(|r| {
+        let then = StoredValue::new(story.clone());
+        let new: HashSet<u64> = story.reviews.iter().map(|r| r.id).collect();
+        // A reply to a comment kept from the story stands on its own here.
+        let heads = story.reviews.iter().filter(|r| r.reply_to.is_none_or(|h| !new.contains(&h)));
+        let heads = heads.filter(|r| settled.with(|s| !s.contains(&r.id)));
+        let none = heads.clone().next().is_none();
+        let heads = heads.cloned().map(|r| {
             let quote = story.find(r.beat).and_then(|b| b.text.get(r.from..r.to)).unwrap_or_default().to_string();
             let replies: Vec<Review> = story.reviews.iter().filter(|x| x.reply_to == Some(r.id)).cloned().collect();
             let beat = r.beat;
@@ -307,19 +417,50 @@ fn feedback(st: State) -> impl IntoView {
                     st.reveal(beat);
                 }
             };
+            let id = r.id;
+            let close = move || {
+                st.edit(|s| {
+                    then.with_value(|then| s.take_in(then, id));
+                    s.reviews.iter_mut().filter(|r| r.id == id).for_each(|r| r.done = true);
+                })
+            };
+            let accept = move || {
+                let taken = st.edit(|s| {
+                    let mut next = s.clone();
+                    let ok = then.with_value(|then| next.take_in(then, id)) && next.accept(id);
+                    if ok {
+                        *s = next;
+                    }
+                    ok
+                });
+                if !taken {
+                    storage::alert(&format!("Ce passage a été réécrit depuis la v{n} : reprends la suggestion à la main."));
+                }
+            };
+            let suggests = r.suggest.is_some();
             view! {
-                <div class="comment" class:done=r.done on:click=go>
-                    <div class="comment-head"><b>{r.author}</b><span class="mute">{when(r.at)}</span></div>
-                    {(!quote.is_empty()).then(|| view! { <q>{quote}</q> })}
-                    <p>{r.text}</p>
+                <div class="comment" on:click=go>
+                    <div class="comment-head">
+                        <b>{r.author.clone()}</b>
+                        <span class="mute">{when(r.at)}</span>
+                        {(!suggests).then(|| view! {
+                            <button class="at" title="Résoudre" on:click=move |ev| { ev.stop_propagation(); close(); }>"✓"</button>
+                        })}
+                    </div>
+                    {suggested(&r, &quote)}
+                    {(!quote.is_empty() && !suggests).then(|| view! { <q>{quote}</q> })}
+                    {(!r.text.is_empty()).then(|| view! { <p>{r.text}</p> })}
                     {replies.into_iter().map(reply).collect_view()}
+                    {suggests.then(|| settle(accept, close))}
                 </div>
             }
         });
         let heads = heads.collect_view();
         Some(view! {
             <h3 class="heading feedback">{format!("Retours sur la version {n}")}</h3>
-            {move || story.reviews.is_empty().then(|| view! { <p class="empty">"Aucun retour encore."</p> })}
+            {none.then(|| view! {
+                <p class="empty">{if story.reviews.is_empty() { "Aucun retour encore." } else { "Tout est traité." }}</p>
+            })}
             {heads}
         })
     }
@@ -372,7 +513,7 @@ pub fn bar(st: State) -> impl IntoView {
         view! {
             <div class="review-bar">
                 <b>{what}</b>
-                <span class="mute">"Sélectionne un passage, puis « + Commenter » ou "<kbd>{tool}</kbd>". Tout est enregistré au fil de l'eau."</span>
+                <span class="mute">"Sélectionne un passage, puis « + Commenter » ("<kbd>{tool}</kbd>") ou « + Suggérer ». Tout est enregistré au fil de l'eau."</span>
                 {compare(st)}
                 <label class="mute">"Signé "{name_field()}</label>
             </div>

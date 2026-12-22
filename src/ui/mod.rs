@@ -181,9 +181,10 @@ fn Open() -> impl IntoView {
 fn export(st: State) -> AnyView {
     view! {
         <section>
+            {panel::to_check(st)}
             <div class="actions">
-                <button class="btn" title="Le scénario au format standard, à envoyer" on:click=move |_| st.export_pdf()>"PDF"</button>
-                <button class="btn" title="Pour Final Draft, Highland, Fade In… (⌘⌥E)" on:click=move |_| {
+                <button class="btn" title="Le scénario au format standard, à envoyer" on:click=move |_| st.export_pdf(None)>"PDF"</button>
+                <button class="btn" title="Pour Highland, Fade In, WriterDuet… Final Draft ne lit pas ce format (⌘⌥E)" on:click=move |_| {
                     if st.story.with_untracked(storage::export_fountain).is_err() {
                         storage::alert("L'export a échoué.");
                     }
@@ -212,5 +213,5 @@ fn share(st: State) -> AnyView {
         }
         .into_any();
     }
-    view! { <section>{timeline::review_link(st)}</section> }.into_any()
+    view! { <section>{panel::to_check(st)}{timeline::review_link(st)}</section> }.into_any()
 }

@@ -226,10 +226,12 @@ fn Beat(id: u64) -> impl IntoView {
             })
     };
     let changed = RwSignal::new(false);
-    // What the mirrors mark: the lit occurrences and the passages commented.
+    // What the mirrors mark: the lit occurrences, the speeches of the
+    // character followed and the passages commented.
     let marks = move || {
         let mut marks: Vec<(std::ops::Range<usize>, &'static str)> =
             st.lit_spans(id).into_iter().map(|r| (r, "lit")).collect();
+        marks.extend(st.speeches(id).into_iter().map(|r| (r, "said")));
         marks.extend(
             comments::spans(st, id).into_iter().map(|(r, on)| (r, if on { "commented on" } else { "commented" })),
         );
@@ -271,9 +273,12 @@ fn Beat(id: u64) -> impl IntoView {
                 <div class="mirror carets" aria-hidden="true">{move || carets(&text.get(), &cursors.get())}</div>
                 // As in Google Docs: in the margin of the beat one is in, the way
                 // to comment what is selected; the press keeps the selection.
-                <button class="comment-here" title="Commenter le passage sélectionné, ou tout le beat"
-                    on:mousedown=|ev| ev.prevent_default()
-                    on:click=move |ev| { ev.stop_propagation(); comments::start(st); }>"+ Commenter"</button>
+                <div class="comment-here" on:mousedown=|ev| ev.prevent_default()>
+                    <button title="Commenter le passage sélectionné, ou tout le beat"
+                        on:click=move |ev| { ev.stop_propagation(); comments::start(st, false); }>"+ Commenter"</button>
+                    <button title="Proposer une réécriture du passage sélectionné, ou de tout le beat"
+                        on:click=move |ev| { ev.stop_propagation(); comments::start(st, true); }>"+ Suggérer"</button>
+                </div>
                 {super::versions::bar(st, id, changed)}
                 {super::versions::what_changed(st, id, changed)}
             </div>

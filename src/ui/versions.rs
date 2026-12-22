@@ -265,6 +265,19 @@ pub fn bar(st: State, id: u64, open: RwSignal<bool>) -> impl IntoView {
     }
 }
 
+/// `then` turned into `now`, word by word: what went struck, what came
+/// in green.
+pub(super) fn words(then: &str, now: &str) -> impl IntoView + use<> {
+    diff::words(then, now)
+        .into_iter()
+        .map(|(p, t)| match p {
+            Part::Same => view! { <span>{t}</span> }.into_any(),
+            Part::Gone => view! { <del>{t}</del> }.into_any(),
+            Part::New => view! { <ins>{t}</ins> }.into_any(),
+        })
+        .collect_view()
+}
+
 /// What changed in the beat `id`, word by word, and the beats gone after it.
 pub fn what_changed(st: State, id: u64, open: RwSignal<bool>) -> impl IntoView {
     let shown = move || {
@@ -275,12 +288,7 @@ pub fn what_changed(st: State, id: u64, open: RwSignal<bool>) -> impl IntoView {
                 Change::Added => view! { <div class="was">{format!("Nouveau depuis v{v}.")}</div> }.into_any(),
                 Change::Changed(then) => {
                     let now = st.story.with(|s| s.find(id).map(|n| n.text.clone()).unwrap_or_default());
-                    let parts = diff::words(&then, &now).into_iter().map(|(p, t)| match p {
-                        Part::Same => view! { <span>{t}</span> }.into_any(),
-                        Part::Gone => view! { <del>{t}</del> }.into_any(),
-                        Part::New => view! { <ins>{t}</ins> }.into_any(),
-                    });
-                    view! { <div class="was" title=format!("Depuis v{v}")>{parts.collect_view()}</div> }.into_any()
+                    view! { <div class="was" title=format!("Depuis v{v}")>{words(&then, &now)}</div> }.into_any()
                 }
             })
         })

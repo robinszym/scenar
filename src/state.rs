@@ -32,6 +32,8 @@ pub enum Tab {
     Cast,
     Length,
     Reviews,
+    /// What to put right before sending the script.
+    Check,
     Share,
     History,
     Branches,
@@ -50,6 +52,7 @@ impl Tab {
             Tab::Cast => "Personnages",
             Tab::Length => "Durée",
             Tab::Reviews => "Commentaires",
+            Tab::Check => "Vérifier",
             Tab::Share => "Partager",
             Tab::History => "Historique",
             Tab::Branches => "Branches",
@@ -101,7 +104,7 @@ impl Group {
     pub fn tabs(self) -> &'static [Tab] {
         match self {
             Group::Write => &[Tab::Insert, Tab::Elements, Tab::Cast, Tab::Length],
-            Group::Review => &[Tab::Reviews, Tab::Share],
+            Group::Review => &[Tab::Reviews, Tab::Check, Tab::Share],
             Group::Versions => &[Tab::History, Tab::Branches, Tab::Pages, Tab::Settings],
             Group::File => &[Tab::Open, Tab::Export, Tab::Mine],
         }
@@ -188,8 +191,9 @@ pub struct State {
     /// right. They open over the page, which never moves.
     pub menu: RwSignal<bool>,
     pub panel: RwSignal<bool>,
-    /// The passage a comment is being written on: its beat and bytes.
-    pub drafting: RwSignal<Option<(u64, usize, usize)>>,
+    /// The passage a comment is being written on, its beat and bytes, and
+    /// whether it is a suggestion.
+    pub drafting: RwSignal<Option<(u64, usize, usize, bool)>>,
     /// The comment opened, its passage lit and its replies shown.
     pub active: RwSignal<Option<u64>>,
     pub dark: RwSignal<bool>,
@@ -485,8 +489,8 @@ impl State {
     }
 
     /// Downloads the script as a PDF; with locked pages, the beats revised
-    /// since are starred.
-    pub fn export_pdf(&self) {
+    /// since are starred; for a `speaker`, their lines are highlighted.
+    pub fn export_pdf(&self, speaker: Option<String>) {
         let st = *self;
         leptos::task::spawn_local(async move {
             let lock = st.story.with_untracked(|s| s.lock.as_ref().map(|l| l.version));
@@ -497,7 +501,11 @@ impl State {
             let revised = st.story.with_untracked(|now| {
                 then.map_or_else(Default::default, |then| scenar::diff::changes(&then, now).beats.into_keys().collect())
             });
-            if st.story.with_untracked(|s| storage::export_pdf(s, &st.edition(), &revised)).is_err() {
+            let mut subtitle = st.edition();
+            if let Some(name) = &speaker {
+                subtitle += &format!(" · Répliques de {name}");
+            }
+            if st.story.with_untracked(|s| storage::export_pdf(s, &subtitle, &revised, speaker.as_deref())).is_err() {
                 storage::alert("L'export PDF a échoué.");
             }
         });
@@ -705,6 +713,16 @@ impl State {
             self.speaker.set(Some(name));
             self.show_tab(Tab::Cast);
         }
+    }
+
+    /// The bytes of the speeches, in the beat `id`, of the character the
+    /// Personnages tab follows, while it is open.
+    pub fn speeches(&self, id: u64) -> Vec<std::ops::Range<usize>> {
+        if self.tab.get() != Tab::Cast || !self.panel.get() {
+            return Vec::new();
+        }
+        let Some(name) = self.speaker.get() else { return Vec::new() };
+        self.story.with(|s| s.find(id).map(|n| scenar::fountain::speeches(&n.text, &name)).unwrap_or_default())
     }
 
     pub fn toggle_focus(&self, key: String) {

@@ -283,6 +283,12 @@ kbd { font: inherit; font-size: 0.85em; color: var(--mute); text-transform: none
 .side-tabs { display: flex; flex-direction: column; margin-top: 18px; }
 .side-tabs .row { width: 100%; text-align: left; justify-content: space-between; }
 
+.speaker { display: flex; align-items: baseline; gap: 0.8em; }
+.speaker .tool { flex: 1; min-width: 0; }
+.speaker .tool > .mute { white-space: normal; text-align: right; }
+.speaker.on .name { color: var(--acc); }
+.mirror mark.said, .screen mark.said { background: color-mix(in srgb, #f2c200 38%, transparent); }
+
 /* Comments, as in Google Docs. */
 .mirror mark.commented, .screen mark.commented { background: color-mix(in srgb, #f2c200 30%, transparent); border-bottom: 2px solid color-mix(in srgb, #f2c200 70%, transparent); border-radius: 0; }
 .mirror mark.commented.on, .screen mark.commented.on { background: color-mix(in srgb, #f2c200 60%, transparent); }
@@ -297,6 +303,8 @@ kbd { font: inherit; font-size: 0.85em; color: var(--mute); text-transform: none
 .comment p { margin: 4px 0; white-space: pre-wrap; }
 .comment .reply { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
 .comment textarea { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 5px; font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 4px; resize: vertical; }
+.comment textarea.rewrite { font-family: var(--type); }
+.comment-actions .btn:disabled { opacity: .4; cursor: default; }
 .comment-actions { display: flex; align-items: baseline; gap: 1em; margin-top: 4px; }
 .toolset .comment { margin-bottom: 8px; }
 .comment-tabs { display: flex; gap: 1.2em; margin: 8px 0 10px; }
@@ -420,8 +428,9 @@ kbd { font: inherit; font-size: 0.85em; color: var(--mute); text-transform: none
 .review-bar label { margin-left: auto; }
 input.who { font: inherit; border: none; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); width: 10em; padding: 0 0.2em; }
 input.who:focus { outline: none; border-bottom-color: var(--acc); }
-/* The comment button, just above the beat one is in, on its right. */
-.comment-here { display: none; position: absolute; right: 0; bottom: calc(100% + 0.15em); white-space: nowrap; font: inherit; font-size: 12px; color: var(--acc); background: var(--paper); border: 1px solid var(--acc); padding: 0.1em 0.5em; cursor: pointer; z-index: 2; }
-.grow:focus-within .comment-here { display: block; }
+/* The comment buttons, just above the beat one is in, on its right. */
+.comment-here { display: none; gap: 0.4em; position: absolute; right: 0; bottom: calc(100% + 0.15em); white-space: nowrap; z-index: 2; }
+.comment-here button { font: inherit; font-size: 12px; color: var(--acc); background: var(--paper); border: 1px solid var(--acc); padding: 0.1em 0.5em; cursor: pointer; }
+.grow:focus-within .comment-here { display: flex; }
 /* The versions a reader sets the text against. */
 .compare { display: inline-flex; align-items: baseline; gap: 0.7em; }

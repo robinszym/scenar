@@ -14,8 +14,8 @@
 //! someone added to it, is left out.
 //!
 //! The readers' comments are the root map `reviews`, from each one's id to
-//! its fields `beat`, `reply_to`, `author`, `text`, `done` and `at`, each a
-//! register that the last writer wins, and `from` and `to`, anchors in the
+//! its fields `beat`, `reply_to`, `author`, `text`, `done` and `at`, and for a
+//! suggestion `suggest` and `was`, each a register that the last writer wins, and `from` and `to`, anchors in the
 //! beat's text (see [`Shared::anchor`]) that keep to the passage commented
 //! whatever is written around it.
 //!
@@ -365,6 +365,13 @@ impl Shared {
             if was.done != r.done {
                 map.insert(&mut txn, "done", r.done);
             }
+            for (key, old, new) in [("suggest", &was.suggest, &r.suggest), ("was", &was.was, &r.was)] {
+                match new {
+                    _ if old == new => {}
+                    Some(text) => _ = map.insert(&mut txn, key, text.clone()),
+                    None => _ = map.remove(&mut txn, key),
+                }
+            }
             if was.at != r.at {
                 map.insert(&mut txn, "at", r.at);
             }
@@ -540,10 +547,11 @@ fn resolved<T: ReadTxn>(txn: &T, text: Option<&TextRef>, map: &MapRef) -> (usize
 }
 
 fn review<T: ReadTxn>(txn: &T, id: u64, map: &MapRef) -> Review {
-    let string = |key: &str| match map.get(txn, key) {
-        Some(Out::Any(yrs::Any::String(s))) => s.to_string(),
-        _ => String::new(),
+    let optional = |key: &str| match map.get(txn, key) {
+        Some(Out::Any(yrs::Any::String(s))) => Some(s.to_string()),
+        _ => None,
     };
+    let string = |key: &str| optional(key).unwrap_or_default();
     let at = match map.get(txn, "at") {
         Some(Out::Any(yrs::Any::Number(yrs::Number::Float(n)))) => n,
         Some(Out::Any(yrs::Any::Number(yrs::Number::Int(n)))) => n as f64,
@@ -559,6 +567,8 @@ fn review<T: ReadTxn>(txn: &T, id: u64, map: &MapRef) -> Review {
         text: string("text"),
         done: flag(txn, map, "done"),
         at,
+        suggest: optional("suggest"),
+        was: optional("was"),
     }
 }
 
@@ -814,6 +824,34 @@ mod tests {
         more.reviews.push(Review::reply(&now.reviews[0], "Bo", "D'accord", 3.0));
         b.apply(&a.write(&more).unwrap()).unwrap();
         assert_eq!(b.read().reviews[1].reply_to, Some(now.reviews[0].id));
+    }
+
+    #[test]
+    fn a_suggestion_travels_and_its_acceptance_too() {
+        let story = crate::example::kerlaz();
+        let (a, b) = pair(&story);
+        let beat = story.acts[0].children[0].children[0].id;
+        let text = a.read().find(beat).unwrap().text.clone();
+        let cut = text.find(' ').unwrap();
+        let mut now = a.read();
+        // From the first letter, where nothing stands before to hold to.
+        now.reviews.push(Review { suggest: Some("Là".into()), ..Review::new(beat, 0, cut, "Ana", "", 1.0) });
+        now.reviews.push(Review { suggest: Some(String::new()), ..Review::new(beat, cut, cut + 1, "Ana", "", 2.0) });
+        b.apply(&a.write(&now).unwrap()).unwrap();
+        assert_eq!(b.read().reviews, now.reviews);
+        for id in [now.reviews[0].id, now.reviews[1].id] {
+            let mut taken = b.read();
+            assert!(taken.accept(id));
+            a.apply(&b.write(&taken).unwrap()).unwrap();
+            assert_eq!(a.read(), taken);
+        }
+        assert_eq!(a.read().find(beat).unwrap().text, format!("Là{}", &text[cut + 1..]));
+        for id in [now.reviews[1].id, now.reviews[0].id] {
+            let mut back = a.read();
+            assert!(back.reopen(id));
+            b.apply(&a.write(&back).unwrap()).unwrap();
+        }
+        assert_eq!(b.read(), now);
     }
 
     #[test]
