@@ -164,13 +164,14 @@ button.scene-cell.sel { background: var(--acc); }
 /* Like a word processor: the page keeps its lines whatever the window. Short of
    room it shrinks whole, as a zoom does (43em: the page with its margins), down
    to 11px; below that it scrolls sideways rather than reflow. */
-.pages { height: 100%; overflow: auto; padding: 1.2em 1em 4em 0.4em; font-size: max(11px, min(17px, 100cqi / 43)); }
+.pages { height: 100%; overflow: auto; padding: 1.2em 1em 4em 0.4em; font-size: max(11px, min(17px, 100cqi / 47)); }
 /* The text column sits in the middle of the script, as on a screenplay
    page, while the margin on its right keeps room for the notes. */
 /* The page stays where it is, in the middle of the window, as long as the
    columns open beside it leave it room; else it slides to the free side,
    and short of room even so it shrinks whole (see .pages). */
-.act { --pw: 40.5em; border-left: 2px solid transparent; width: fit-content; margin: 0 0 0 clamp(0px, (100vw - var(--pw)) / 2 - var(--side-w) - 0.4em, 100cqi - 1.4em - var(--pw)); }
+.paper { --pp: 2.2em; --pw: calc(40.5em + 2 * var(--pp)); width: fit-content; padding: 2em var(--pp) 3em; border: 1px solid var(--ink); margin: 0 0 0 clamp(0px, (100vw - var(--pw)) / 2 - var(--side-w) - 0.4em, 100cqi - 1.4em - var(--pw)); }
+.act { border-left: 2px solid transparent; width: fit-content; }
 .scene { border-left: 2px solid transparent; margin-left: 4px; }
 .act-head { display: flex; align-items: center; gap: 0.5em; margin: 2em 0 0.7em calc(3em + 6px); color: var(--acc); font-size: 0.8em; letter-spacing: 0.12em; text-transform: uppercase; break-after: avoid; }
 .pages > .act:first-child > .act-head { margin-top: 0; }
@@ -179,7 +180,10 @@ button.scene-cell.sel { background: var(--acc); }
 /* A page of the screenplay ends: its number on the right, as printed. */
 /* A page of the screenplay ends: a grey gap between two sheets, the new page's
    number at the right edge of the text, as printed. Same columns as .beat. */
-.page-break { display: grid; grid-template-columns: 3em 60ch; gap: 0 1em; margin: 0.4em 0 1.2em; padding: 0.35em 0; background: var(--tint); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+/* Between two sheets: the gap runs across the frame, over its sides, and
+   its top and bottom lines close one sheet and open the next. 9px: the
+   borders and margin of the act and the scene, and the frame's own line. */
+.page-break { display: grid; grid-template-columns: 3em 60ch; gap: 0 1em; margin: 0.6em calc(-1 * var(--pp) - 1px) 2em calc(-1 * var(--pp) - 9px); padding: 0.6em calc(var(--pp) + 1px) 0.6em calc(var(--pp) + 9px); background: var(--tint); border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); position: relative; }
 .page-break span { grid-column: 2; justify-self: end; color: var(--ink); }
 .slug { display: flex; align-items: center; gap: 1em; margin: 1.2em 0 0.9em; font-weight: 700; break-after: avoid; }
 .slug .grip { flex: none; width: 3.75em; font-size: 0.8em; text-align: right; color: var(--mute); font-weight: 400; }
@@ -303,6 +307,7 @@ kbd { font: inherit; font-size: 0.85em; color: var(--mute); text-transform: none
 @media (max-width: 600px) {
   .pages { font-size: 15px; padding-right: 0.6em; }
   .act { width: auto; }
+  .paper { --pp: 0.6em; width: auto; padding-top: 1em; }
   .beat, .page-break { grid-template-columns: 2em minmax(0, 1fr); gap: 0 0.5em; }
   .slug .grip { width: 2.5em; }
   .variants { margin-left: 2.5em; }

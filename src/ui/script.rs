@@ -56,10 +56,13 @@ pub fn Script() -> impl IntoView {
                 }
                 on:wheel=wheel
             >
-                <For each=move || acts.get() key=|id| *id let:act>
-                    <Act id=act/>
-                </For>
-                <button class="btn add" on:click=add_act>"+ acte"</button>
+                // The sheets: a black frame, cut by each page break.
+                <div class="paper">
+                    <For each=move || acts.get() key=|id| *id let:act>
+                        <Act id=act/>
+                    </For>
+                    <button class="btn add" on:click=add_act>"+ acte"</button>
+                </div>
             </div>
         </main>
     }
