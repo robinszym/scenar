@@ -75,7 +75,7 @@ input:focus, textarea:focus { outline: none; }
    over it; there at once, without a shadow. */
 .side, .panel { position: relative; display: none; min-height: 0; overflow: auto; background: var(--side); }
 .side { grid-area: side; width: 300px; padding: 44px 20px 28px; border-right: 1px solid var(--line); flex-direction: column; }
-.panel { grid-area: panel; width: 440px; padding: 44px 24px 28px; border-left: 1px solid var(--line); }
+.panel { grid-area: panel; width: 320px; padding: 44px 20px 28px; border-left: 1px solid var(--line); }
 .app.menu-out { --side-w: 300px; }
 .app.menu-out .side { display: flex; }
 .app.panel-out .panel { display: block; }
