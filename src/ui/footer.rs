@@ -24,31 +24,15 @@ pub fn Footer() -> impl IntoView {
                 let first = st.versions.with(Vec::is_empty);
                 let n = st.changes.with(|c| c.count());
                 (st.link.is_some() && !st.reader).then(|| {
-                    // The count goes on a phone, where the line has no room for it.
-                    let label = if first {
-                        view! { "Créer la première version" }.into_any()
-                    } else if n == 0 {
-                        view! { <span class="count">"Aucun changement · "</span> "Créer une version" }.into_any()
-                    } else {
-                        let count = format!("{n} changement{} · ", if n > 1 { "s" } else { "" });
-                        view! { <span class="count">{count}</span> "Créer une version" }.into_any()
-                    };
-                    view! { <button class="btn version-now" class:quiet=n == 0 && !first on:click=move |_| new_version(st)>{label}</button> }
+                    let label = format!("Créer la v{}", st.next_version());
+                    view! {
+                        <button class="btn version-now" class:quiet=n == 0 && !first title="Garder le scénario tel qu'il est : un clic"
+                            on:click=move |_| st.save_version(String::new())>{label}</button>
+                    }
                 })
             }}
         </footer>
     }
-}
-
-/// Opens Versions with the name of the new one to type.
-fn new_version(st: State) {
-    st.show_tab(Tab::History);
-    request_animation_frame(|| {
-        let input = document().query_selector(".panel input.name").ok().flatten();
-        if let Some(el) = input.and_then(|e| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok()) {
-            _ = el.focus();
-        }
-    });
 }
 
 fn plural(n: usize) -> &'static str {

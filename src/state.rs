@@ -542,7 +542,7 @@ impl State {
                 storage::alert("La version n'a pas pu être lue.");
                 return;
             };
-            story.title = format!("{} (fork de v{n})", story.title.trim());
+            story.title = format!("{} (alternative de v{n})", story.title.trim());
             let update = Shared::of(&story).encode();
             match link::create(update.clone()).await {
                 Ok(new) => {
@@ -551,7 +551,7 @@ impl State {
                     storage::go(&format!("/{new}"));
                 }
                 Err(e) if e == link::SIGN_IN => storage::go(&link::sign_in_url()),
-                Err(e) => storage::alert(&format!("Le fork n'a pas pu être créé : {e}.")),
+                Err(e) => storage::alert(&format!("La version alternative n'a pas pu être créée : {e}.")),
             }
         });
     }
@@ -619,6 +619,11 @@ impl State {
                 format!("Version du {}", js_sys::Date::new_0().to_locale_date_string("fr-FR", &options))
             }
         }
+    }
+
+    /// The number the changes will take: the version after the latest.
+    pub fn next_version(&self) -> u32 {
+        self.versions.with(|l| l.last().map_or(1, |v| v.n + 1))
     }
 
     /// Shows `tab` in the panel, pulling the panel out.

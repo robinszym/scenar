@@ -66,7 +66,7 @@ pub fn History() -> impl IntoView {
                 let by = if v.by.is_empty() { String::new() } else { format!(" · {}", v.by) };
                 let fork = move |_| {
                     if storage::confirm(&format!(
-                        "Créer un fork de v{n} ? C'est un nouveau scénario, sur son propre lien, qui part de cette version. Celui-ci ne change pas."
+                        "Créer une version alternative à partir de v{n} ? C'est un autre scénario, sur son propre lien, qui part de cette version. Celui-ci ne change pas."
                     )) {
                         st.fork(n);
                     }
@@ -84,7 +84,7 @@ pub fn History() -> impl IntoView {
                         <div class="actions">
                             <button class="btn" title="La lire, comparée à la précédente"
                                 on:click=move |_| st.open_version.set(Some(n))>"Ouvrir"</button>
-                            <button class="btn" title="Un nouveau scénario qui part de cette version" on:click=fork>"Fork"</button>
+                            <button class="btn" title="Un autre scénario, sur son propre lien, qui part de cette version" on:click=fork>"Version alternative"</button>
                         </div>
                     </li>
                 }
@@ -92,10 +92,10 @@ pub fn History() -> impl IntoView {
             .collect_view()
     };
     let draft = move || {
-        let n = st.changes.with(|c| c.count());
+        let (v, n) = (st.next_version(), st.changes.with(|c| c.count()));
         match n {
-            0 => "Brouillon · rien de changé".to_string(),
-            n => format!("Brouillon · {n} changement{}", plural(n)),
+            0 => format!("v{v} en cours · rien de changé"),
+            n => format!("v{v} en cours · {n} changement{}", plural(n)),
         }
     };
     let gone = move || {
@@ -105,13 +105,13 @@ pub fn History() -> impl IntoView {
     };
     view! {
         <section>
-            <h3 class="heading">"Nouvelle version"</h3>
+            <h3 class="heading">{move || format!("Créer la v{}", st.next_version())}</h3>
             <p class="hint">{state}</p>
             <div class="kept">
-                <input class="title name" placeholder="Ce qui a changé" prop:value=name
+                <input class="title name" placeholder="Ce qui a changé (facultatif)" prop:value=name
                     on:input=move |ev| name.set(event_target_value(&ev))
                     on:keydown=move |ev| if ev.key() == "Enter" { save() }/>
-                <button class="btn" on:click=move |_| save()>"Créer"</button>
+                <button class="btn" on:click=move |_| save()>{move || format!("Créer la v{}", st.next_version())}</button>
             </div>
             {gone}
         </section>
@@ -301,14 +301,14 @@ pub fn what_changed(st: State, id: u64, open: RwSignal<bool>) -> impl IntoView {
     view! { {shown} {gone} }
 }
 
-/// Above the page, on a story's link: the draft, then the versions, newest
-/// first, each opening in place of the draft, and one to make.
+/// Above the page, on a story's link: the version being written, then the
+/// versions kept, newest first, each opening in its place.
 pub fn tab_bar(st: State) -> impl IntoView {
     move || {
         (st.link.is_some() && !st.reader).then(|| {
             let draft = move || {
-                let n = st.changes.with(|c| c.count());
-                if n > 0 { format!("Brouillon · {n}") } else { "Brouillon".to_string() }
+                let (v, n) = (st.next_version(), st.changes.with(|c| c.count()));
+                if n > 0 { format!("v{v} en cours · {n}") } else { format!("v{v} en cours") }
             };
             let tabs = move || {
                 st.versions
@@ -330,8 +330,6 @@ pub fn tab_bar(st: State) -> impl IntoView {
                     <button class="vtab draft" class:on=move || st.open_version.get().is_none()
                         on:click=move |_| st.open_version.set(None)>{draft}</button>
                     {tabs}
-                    <button class="btn" title="Garder le scénario tel qu'il est comme nouvelle version"
-                        on:click=move |_| st.save_version(String::new())>"+ version"</button>
                 </nav>
             }
         })
@@ -412,7 +410,7 @@ pub fn Opened(n: u32) -> impl IntoView {
                         {options}
                     </select>
                 </label>
-                <button class="btn" on:click=move |_| st.open_version.set(None)>"Revenir au brouillon"</button>
+                <button class="btn" on:click=move |_| st.open_version.set(None)>{move || format!("Revenir à la v{} en cours", st.next_version())}</button>
             </div>
             <div class="diff" class:single=move || base.get().is_none()>
                 {move || base.get().map(|m| view! { <div class="drow legend"><div class="l">{format!("v{m}")}</div><div class="r">{format!("v{n}")}</div></div> })}
