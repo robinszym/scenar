@@ -80,6 +80,8 @@ async fn main() {
         .route("/api/stories/{id}/versions/{n}", get(version))
         .route("/api/review/{token}", get(review_exists))
         .route("/api/review/{token}/live", get(review_live))
+        .route("/api/review/{token}/versions", get(review_versions))
+        .route("/api/review/{token}/versions/{m}", get(review_version))
         .route("/api/me", get(me))
         .route("/api/mine", get(mine))
         .route("/login/start", get(login_start))
@@ -509,6 +511,33 @@ async fn review_exists(State(app): State<App>, Path(token): Path<String>) -> Res
         lines.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find(|v| v["n"] == n)
     });
     axum::Json(serde_json::json!({ "version": version })).into_response()
+}
+
+/// The versions a reader may set the one they read against: those before
+/// it, all of them on a link to the story as it is.
+async fn review_versions(State(app): State<App>, Path(token): Path<String>) -> Response {
+    let Some((room, n)) = reviewed(&app, &token).await else { return StatusCode::NOT_FOUND.into_response() };
+    let id = room.split('.').next().unwrap_or_default();
+    let lines = tokio::fs::read_to_string(app.data.join(format!("{id}.versions"))).await.unwrap_or_default();
+    let list: Vec<serde_json::Value> = lines
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| n.is_none_or(|n| v["n"].as_u64().is_some_and(|m| m < u64::from(n))))
+        .collect();
+    axum::Json(list).into_response()
+}
+
+/// The version `m` of the story a reader reads, if it comes before theirs.
+async fn review_version(State(app): State<App>, Path((token, m)): Path<(String, u32)>) -> Response {
+    let Some((room, n)) = reviewed(&app, &token).await else { return StatusCode::NOT_FOUND.into_response() };
+    if n.is_some_and(|n| m >= n) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let id = room.split('.').next().unwrap_or_default();
+    match tokio::fs::read(app.data.join(format!("{id}.v{m}.ydoc"))).await {
+        Ok(bytes) => bytes.into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn review_live(State(app): State<App>, Path(token): Path<String>, ws: WebSocketUpgrade) -> Response {

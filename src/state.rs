@@ -369,6 +369,8 @@ impl State {
                 link::open(st, id);
                 if reader {
                     leptos::task::spawn_local(async move { st.reading.set(link::reviewing(id).await) });
+                    // What changed since the version before, marked as for the writer.
+                    st.load_versions(true);
                 } else {
                     st.load_versions(true);
                     st.load_review();
@@ -434,7 +436,7 @@ impl State {
     pub fn load_versions(&self, latest: bool) {
         let (Some(id), st) = (self.link, *self) else { return };
         leptos::task::spawn_local(async move {
-            let list = link::versions(id).await;
+            let list = if st.reader { link::review_versions(id).await } else { link::versions(id).await };
             let last = list.last().cloned();
             st.versions.set(list);
             if latest && let Some(v) = last {
@@ -447,7 +449,8 @@ impl State {
     pub fn compare(&self, v: Version) {
         let (Some(id), st) = (self.link, *self) else { return };
         leptos::task::spawn_local(async move {
-            if let Some(then) = link::version(id, v.n).await {
+            let then = if st.reader { link::review_version(id, v.n).await } else { link::version(id, v.n).await };
+            if let Some(then) = then {
                 st.against.set(Some((v, then)));
             }
         });

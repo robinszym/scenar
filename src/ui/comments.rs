@@ -373,8 +373,40 @@ pub fn bar(st: State) -> impl IntoView {
             <div class="review-bar">
                 <b>{what}</b>
                 <span class="mute">"Sélectionne un passage, puis « + Commenter » ou "<kbd>{tool}</kbd>". Tout est enregistré au fil de l'eau."</span>
+                {compare(st)}
                 <label class="mute">"Signé "{name_field()}</label>
             </div>
         }
     })
+}
+
+/// The versions before the one read, each a reference for the green
+/// bars: a click changes what the text is set against, never the text.
+fn compare(st: State) -> impl IntoView {
+    move || {
+        let list = st.versions.get();
+        (!list.is_empty()).then(|| {
+            let base = move || st.against.with(|a| a.as_ref().map(|(v, _)| v.n));
+            let chips = list
+                .into_iter()
+                .rev()
+                .map(|v| {
+                    let n = v.n;
+                    let title = if v.name.is_empty() { format!("v{n}") } else { format!("v{n} · {}", v.name) };
+                    view! {
+                        <button class="vtab" class:on=move || base() == Some(n) title=title
+                            on:click=move |_| st.compare(v.clone())>{format!("v{n}")}</button>
+                    }
+                })
+                .collect_view();
+            view! {
+                <span class="compare mute">
+                    "Changements depuis "
+                    {chips}
+                    <button class="vtab" class:on=move || base().is_none() title="Ne plus marquer les changements"
+                        on:click=move |_| st.against.set(None)>"aucune"</button>
+                </span>
+            }
+        })
+    }
 }

@@ -172,7 +172,16 @@ pub struct Version {
 
 /// The versions of the story `id`, oldest first.
 pub async fn versions(id: &str) -> Vec<Version> {
-    let Ok(request) = web_sys::Request::new_with_str(&format!("/api/stories/{id}/versions")) else { return vec![] };
+    versions_at(&format!("/api/stories/{id}")).await
+}
+
+/// The versions before the one the review token `token` opens.
+pub async fn review_versions(token: &str) -> Vec<Version> {
+    versions_at(&format!("/api/review/{token}")).await
+}
+
+async fn versions_at(base: &str) -> Vec<Version> {
+    let Ok(request) = web_sys::Request::new_with_str(&format!("{base}/versions")) else { return vec![] };
     let Some(response) = fetch(&request).await.filter(|r| r.status() == 200) else { return vec![] };
     serde_json::from_str(&text(&response).await).unwrap_or_default()
 }
@@ -189,7 +198,16 @@ pub async fn save_version(id: &str, name: &str) -> Option<u32> {
 
 /// The story `id` as its version `n` kept it.
 pub async fn version(id: &str, n: u32) -> Option<scenar::model::Story> {
-    let response = fetch(&web_sys::Request::new_with_str(&format!("/api/stories/{id}/versions/{n}")).ok()?).await?;
+    version_at(&format!("/api/stories/{id}"), n).await
+}
+
+/// The version `n` of the story a review token opens, if it comes before.
+pub async fn review_version(token: &str, n: u32) -> Option<scenar::model::Story> {
+    version_at(&format!("/api/review/{token}"), n).await
+}
+
+async fn version_at(base: &str, n: u32) -> Option<scenar::model::Story> {
+    let response = fetch(&web_sys::Request::new_with_str(&format!("{base}/versions/{n}")).ok()?).await?;
     (response.status() == 200).then_some(())?;
     let buffer = wasm_bindgen_futures::JsFuture::from(response.array_buffer().ok()?).await.ok()?;
     let shared = scenar::shared::Shared::default();
