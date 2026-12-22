@@ -1,9 +1,7 @@
 //! The script: the whole story in one flow, act by act and scene by scene,
 //! each beat a text field numbered in the left margin and annotated in the
-//! right one with its elements and where their dependencies lead. A click
-//! selects the block it lands in; bars in the left margin show the
-//! selection, act, scene and beat. On an ultra-wide screen the flow is set
-//! in pages, side by side.
+//! right one with its elements and where they come back. A click selects
+//! the block it lands in, unmarked: ⋯ and the Plan act on it.
 
 use leptos::prelude::*;
 use scenar::fountain;

@@ -172,7 +172,6 @@ button.scene-cell.sel { background: var(--acc); }
    and short of room even so it shrinks whole (see .pages). */
 .act { --pw: 40.5em; border-left: 2px solid transparent; width: fit-content; margin: 0 0 0 clamp(0px, (100vw - var(--pw)) / 2 - var(--side-w) - 0.4em, 100cqi - 1.4em - var(--pw)); }
 .scene { border-left: 2px solid transparent; margin-left: 4px; }
-.act.sel, .scene.sel { border-left-color: var(--mute); }
 .act-head { display: flex; align-items: center; gap: 0.5em; margin: 2em 0 0.7em calc(3em + 6px); color: var(--acc); font-size: 0.8em; letter-spacing: 0.12em; text-transform: uppercase; break-after: avoid; }
 .pages > .act:first-child > .act-head { margin-top: 0; }
 .act-head .title { flex: 1; min-width: 0; color: var(--acc); text-transform: uppercase; letter-spacing: 0.12em; }
@@ -196,7 +195,6 @@ button.scene-cell.sel { background: var(--acc); }
 .margin { display: flex; justify-content: flex-end; align-items: flex-start; gap: 2px; font-size: 0.8em; padding-top: 0.25em; }
 .margin .n { color: var(--mute); line-height: 1.8em; min-width: 1.4em; text-align: right; }
 .grow { display: grid; border-left: 2px solid transparent; padding-left: 0.5em; margin-left: calc(-0.5em - 2px); }
-.grow.sel { border-left-color: var(--mute); }
 .mirror { white-space: pre-wrap; color: transparent; }
 .mirror mark { color: transparent; background: color-mix(in srgb, var(--acc) 30%, transparent); border-radius: 2px; }
 /* The others' cursors, over the text: a bar of their colour that takes no
