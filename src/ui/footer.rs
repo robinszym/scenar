@@ -18,9 +18,10 @@ pub fn Footer() -> impl IntoView {
                 <button class="btn" title="Tes commentaires" on:click=move |_| st.show_tab(Tab::Reviews)>
                     {move || match mine() {
                         0 => "Aucun commentaire de toi encore".to_string(),
-                        n => format!("{n} commentaire{} de toi · enregistré{}", plural(n), plural(n)),
+                        n => format!("{n} commentaire{} de toi", plural(n)),
                     }}
                 </button>
+                {super::timeline::saved(st)}
             </footer>
         }
         .into_any();
@@ -34,6 +35,7 @@ pub fn Footer() -> impl IntoView {
                     n => format!(" · {n} à revoir"),
                 }}
             </button>
+            {super::timeline::saved(st)}
             {move || {
                 // Always there on a link the writer keeps: the changes become a version.
                 let first = st.versions.with(Vec::is_empty);

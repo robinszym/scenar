@@ -25,7 +25,7 @@ web-sys = { version = "0.3", features = [
   "File", "FileList", "HtmlAnchorElement", "HtmlElement", "HtmlInputElement",
   "MediaQueryList", "Storage", "Url", "Window", "Document", "ScrollIntoViewOptions",
   "ScrollBehavior", "ScrollLogicalPosition", "WheelEvent", "DomTokenList", "KeyboardEvent",
-  "HtmlTextAreaElement", "Location", "WebSocket", "BinaryType", "MessageEvent", "CloseEvent",
+  "HtmlTextAreaElement", "History", "Node", "NodeList", "Location", "WebSocket", "BinaryType", "MessageEvent", "CloseEvent",
   "Request", "RequestInit", "Response", "HtmlDocument", "Navigator",
 ] }
 

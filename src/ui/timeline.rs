@@ -33,37 +33,53 @@ pub fn Timeline() -> impl IntoView {
     }
 }
 
-/// Where the story is kept: on the draft, the button that shares it; on a
-/// link, who is there and how it stands with the server.
+/// Whether what is written is on the server, always in view, in the footer.
+pub fn saved(st: State) -> impl IntoView {
+    let state = move || {
+        if st.example.get() {
+            return "Exemple · non enregistré";
+        }
+        if st.link.is_none() && !st.written() {
+            return "";
+        }
+        match st.sync.get() {
+            Sync::Online if st.owner.get() == Some(None) && st.me.get().flatten().is_some() => "Enregistré sur ce lien",
+            Sync::Online => "Enregistré",
+            Sync::Connecting if st.link.is_none() => "Enregistrement…",
+            Sync::Connecting => "Connexion…",
+            // A reader's browser keeps no copy.
+            Sync::Offline if st.reader => "⚠ Hors ligne · garde cette page ouverte",
+            Sync::Offline => "⚠ Hors ligne · gardé dans ce navigateur",
+            Sync::TooLarge => "⚠ Plus de 2 Mo · non enregistré en ligne",
+            Sync::Missing => "⚠ Ce lien n'existe pas",
+            Sync::SignedOut => "⚠ Reconnecte-toi pour enregistrer",
+        }
+    };
+    let warns = move || !matches!(st.sync.get(), Sync::Online | Sync::Connecting);
+    view! {
+        <span class="saved" class:warns=warns role="status">
+            {move || match st.sync.get() {
+                Sync::SignedOut => view! { <a href=link::sign_in_url()>{state}</a> }.into_any(),
+                _ => state.into_any(),
+            }}
+        </span>
+    }
+}
+
+/// On a link, who is there.
 pub fn kept(st: State) -> impl IntoView {
     if st.link.is_none() {
         return view! {
-            <div class="kept">
-                <button class="btn" title="Créer un lien qui partage ce scénario et le sauve" on:click=move |_| st.publish()>
-                    "Sauver"
-                </button>
-                <span class="hint">
-                    {move || if st.example.get() {
-                        "Exemple : connecte-toi pour écrire tes scénarios. Ce que tu changes ici n'est pas gardé."
-                    } else {
-                        "Il est enregistré sur le serveur dès que tu écris, pour le retrouver de partout."
-                    }}
-                </span>
-            </div>
+            <p class="hint">
+                {move || if st.example.get() {
+                    "Exemple : connecte-toi pour écrire tes scénarios. Ce que tu changes ici n'est pas gardé."
+                } else {
+                    "Il est enregistré sur le serveur dès que tu écris, pour le retrouver de partout."
+                }}
+            </p>
         }
         .into_any();
     }
-    let state = move || {
-        let here = st.peers.with(|p| p.len()) + 1;
-        match st.sync.get() {
-            Sync::Online => format!("● {here} sur ce lien · à jour"),
-            Sync::Connecting => "connexion…".into(),
-            Sync::Offline => "hors ligne : tes changements partiront à la reconnexion".into(),
-            Sync::TooLarge => "⚠ le scénario a atteint 2 Mo ; le serveur n'en prend plus".into(),
-            Sync::Missing => "⚠ ce lien n'existe pas".into(),
-        }
-    };
-    let warns = move || matches!(st.sync.get(), Sync::TooLarge | Sync::Missing | Sync::Offline);
     let who = move || {
         st.peers
             .get()
@@ -73,7 +89,7 @@ pub fn kept(st: State) -> impl IntoView {
     };
     view! {
         <div class="kept">
-            <span class="sync" class:warns=warns>{state}</span>
+            <span class="sync">{move || format!("● {} sur ce lien", st.peers.with(|p| p.len()) + 1)}</span>
             <span class="peers">{who}</span>
             <label class="hint" for="my-name">"Ton nom, pour les autres :"</label>
             <input
@@ -247,7 +263,7 @@ pub fn account(st: State) -> AnyView {
 /// opened, in one list.
 pub fn mine(st: State) -> impl IntoView {
     let on_account = LocalResource::new(link::mine);
-    let signed_out = move || st.me.get() == Some(None);
+    let signed_out = move || st.me.get().flatten() == Some(None);
     let rows = move || {
         let mut list: Vec<(String, String)> = on_account.get().unwrap_or_default();
         for l in storage::links() {
