@@ -12,8 +12,8 @@ pub fn Footer() -> impl IntoView {
     let warnings = move || st.analysis.with(|a| a.warnings.len());
     view! {
         <footer class="footer">
-            <button class="btn" title="Ce qui est semé (@) puis récolté (!) dans le scénario" on:click=move |_| st.show_tab(Tab::Elements)>
-                {move || format!("{} élément{} semé{}", count(), plural(count()), plural(count()))}
+            <button class="btn" title="Ce qui revient dans le scénario" on:click=move |_| st.show_tab(Tab::Elements)>
+                {move || format!("{} élément{}", count(), plural(count()))}
                 {move || match warnings() {
                     0 => String::new(),
                     n => format!(" · {n} à revoir"),

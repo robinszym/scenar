@@ -39,13 +39,12 @@ Dans le site, l'onglet Versions garde le scénario tel qu'il est sous un nom, co
 
 Écris d'abord, naturellement, sans marques. Puis, après chaque passage écrit ou modifié (et une fois sur l'ensemble quand tu découvres un scénario), relis le texte et repère les **éléments réutilisés** : un objet, une info, un détail ou un personnage qui apparaît une fois et qui compte de nouveau plus loin. Pour chacun :
 
-- à sa première apparition qui compte, ajoute `@` devant le nom : « Elle sort un @sifflet doré ». Si l'élément revient sous d'autres mots, donne-les entre parenthèses : `@sifflet(appeau)`. Un pluriel est un autre mot : `@poing(poings)` ;
-- là où il sert vraiment (il résout, révèle ou retourne quelque chose), mets `!` : « Elle souffle dans le !sifflet » ;
-- ses autres apparitions restent telles quelles : Scenar les reconnaît seul.
+- à sa première apparition qui compte, ajoute `@`, son type et son nom : `@objet:` pour une chose (« Elle sort un @objet:sifflet doré »), `@concept:` pour une idée, un thème, une information (« le @concept:pardon »), `@personnage:` pour quelqu'un (« @personnage:Anne entre »). Si l'élément revient sous d'autres mots, donne-les entre parenthèses : `@objet:sifflet(appeau)`. Un pluriel est un autre mot : `@objet:poing(poings)` ;
+- ses autres apparitions restent telles quelles : Scenar les reconnaît seul, et le site montre où chaque élément revient, rangé par type.
 
-Un nom est fait de lettres et de chiffres, avec des mots reliés par `-` ou `_` (`@boîte-noire`). Ne marque que ce qui revient et compte pour l'histoire, pas chaque objet du décor : quelques éléments par acte suffisent. Ne pose jamais `@` deux fois pour le même élément, et n'écris pas `!` avant son `@`.
+Un nom est fait de lettres et de chiffres, avec des mots reliés par `-` ou `_` (`@objet:boîte-noire`). Ne marque que ce qui revient et compte pour l'histoire, pas chaque objet du décor : quelques éléments par acte suffisent. Un seul tag par élément. Si un ancien scénario contient des `!nom`, laisse-les : Scenar les lit comme un `@`.
 
-En faisant cette passe, tu verras parfois un élément mis en avant qui ne resert jamais, ou un objet qui tombe du ciel au moment décisif. Si c'est clairement un oubli, corrige-le discrètement (une ligne plus tôt qui le montre, ou une réutilisation plus loin) ou signale-le en une phrase à la fin, parmi tes autres remarques. N'en parle pas sinon : pas de liste de « setups » et de « payoffs », pas de vocabulaire technique avec l'utilisateur, sauf s'il le demande.
+En faisant cette passe, tu verras parfois un élément mis en avant qui ne revient jamais (le site le signale : « n'apparaît qu'une fois »), ou un objet qui tombe du ciel au moment décisif. Si c'est clairement un oubli, corrige-le discrètement (une ligne plus tôt qui le montre, ou une réutilisation plus loin) ou signale-le en une phrase à la fin, parmi tes autres remarques. N'en parle pas sinon : pas de vocabulaire technique avec l'utilisateur, sauf s'il le demande.
 
 ## Écrire un fichier à importer (.fountain)
 
@@ -70,7 +69,7 @@ EXT. QUAI - NUIT
 
 Léa descend du bateau. Une femme l'attend, Anne, la voisine.
 
-Anne lui tend un @trousseau(clés).
+Anne lui tend un @objet:trousseau(clés).
 
 # Acte II
 

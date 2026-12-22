@@ -1,6 +1,6 @@
 //! The circle, as on a Storyclock: the scenes around a dial, each as long
 //! as its text, the acts in its quarters; across it, a line from each
-//! setup to its payoff, and dashed, the scenes set to answer each other.
+//! appearance to the next, and dashed, the scenes set to answer each other.
 //! A click on a scene goes to it in the script.
 
 use std::collections::HashMap;
@@ -88,13 +88,13 @@ pub fn Circle() -> impl IntoView {
                 .with(|l| b.iter().map(|id| l.iter().find(|n| n.id == *id).and_then(|n| n.parent)).collect::<Vec<_>>())
         })
     });
-    // Setups and payoffs, scene to scene, one line per element and pair.
+    // Each element from one scene it is in to the next, one line per element and pair.
     let ties = Memo::new(move |_| {
         let mut out: Vec<(u64, u64, String)> = Vec::new();
         st.analysis.with(|a| {
             scene_of.with(|s| {
                 for d in a.dependencies() {
-                    let (Some(Some(x)), Some(Some(y))) = (s.get(d.setup.0), s.get(d.payoff.0)) else { continue };
+                    let (Some(Some(x)), Some(Some(y))) = (s.get(d.from.0), s.get(d.to.0)) else { continue };
                     let name = a.elements.get(d.element).map(|e| e.name.clone()).unwrap_or_default();
                     if x != y && !out.iter().any(|t| t.0 == *x && t.1 == *y && t.2 == name) {
                         out.push((*x, *y, name));
@@ -281,7 +281,7 @@ pub fn Circle() -> impl IntoView {
                 <div class="links">{marks}</div>
                 <h3 class="heading">"Afficher"</h3>
                 <label class="option"><input type="checkbox" prop:checked=show_ties
-                    on:change=move |ev| show_ties.set(event_target_checked(&ev))/>" semés → récoltés"</label>
+                    on:change=move |ev| show_ties.set(event_target_checked(&ev))/>" réapparitions"</label>
                 <label class="option"><input type="checkbox" prop:checked=show_mirrors
                     on:change=move |ev| show_mirrors.set(event_target_checked(&ev))/>" miroirs"</label>
             </aside>

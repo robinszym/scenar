@@ -216,7 +216,7 @@ fn Beat(id: u64) -> impl IntoView {
     // A dialogue, a transition or a centered line shows as a screenplay sets
     // it, and as the plain text it is while it is being written.
     let editing = RwSignal::new(false);
-    // So does a beat with setups and payoffs: their names, without the signs.
+    // So does a beat with tags: their names, without the signs.
     let page = move || {
         !editing.get()
             && text.with(|t| {

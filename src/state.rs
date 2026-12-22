@@ -735,7 +735,7 @@ impl State {
                         .occurrences
                         .iter()
                         .filter(|o| !inside.contains(&o.at.0))
-                        .map(|o| format!("{} {}", o.kind.symbol(), self.beat_label(o.at.0)))
+                        .map(|o| self.beat_label(o.at.0))
                         .collect();
                     (!outside.is_empty()).then(|| format!("• {} : {}", e.name, outside.join(", ")))
                 })

@@ -3,6 +3,7 @@
 //! popup elsewhere.
 
 use leptos::prelude::*;
+use scenar::engine::Category;
 
 use super::tools;
 use crate::state::{State, Tab};
@@ -37,10 +38,7 @@ pub fn Panel() -> impl IntoView {
     let body = move || match st.tab.get() {
         Tab::Elements => view! {
             <Follow/>
-            <section>
-                <p class="legend">"▲ semé (@) · ● rappelé · ■ récolté (!)"</p>
-                <Elements/>
-            </section>
+            <Elements/>
             <section>
                 <h3 class="heading">"À revoir"</h3>
                 <Warnings/>
@@ -66,6 +64,7 @@ pub fn Panel() -> impl IntoView {
     }
 }
 
+/// The elements by type, each with the beats it appears in.
 #[component]
 fn Elements() -> impl IntoView {
     let st = expect_context::<State>();
@@ -74,42 +73,53 @@ fn Elements() -> impl IntoView {
             a.elements
                 .iter()
                 .map(|e| {
-                    let mut flow: Vec<(usize, &'static str)> =
-                        e.occurrences.iter().map(|o| (o.at.0, o.kind.symbol())).collect();
+                    let mut flow: Vec<usize> = e.occurrences.iter().map(|o| o.at.0).collect();
                     flow.dedup();
-                    (e.name.clone(), e.key.clone(), e.aliases.join(", "), flow)
+                    (e.category, e.name.clone(), e.key.clone(), e.aliases.join(", "), flow)
                 })
                 .collect::<Vec<_>>()
         });
         if rows.is_empty() {
-            return view! { <p class="empty">"Aucun élément. Écris @nom dans un beat pour en semer un."</p> }
+            return view! { <p class="empty">"Aucun élément. Écris @objet:nom, @concept:nom ou @personnage:nom dans un beat."</p> }
                 .into_any();
         }
-        rows.into_iter()
-            .map(|(name, key, aliases, flow)| {
-                let focused = {
-                    let key = key.clone();
-                    move || st.focus.get().as_deref() == Some(key.as_str())
-                };
-                let flow = flow
-                    .into_iter()
-                    .map(|(beat, symbol)| {
-                        view! { <button class="at" on:click=move |_| open(st, beat)>{symbol}" "{st.beat_label(beat)}</button> }
-                    })
-                    .collect_view();
-                view! {
-                    <div class="element" class:focused=focused>
-                        <button class="name" title="Surligner ses beats" on:click=move |_| st.toggle_focus(key.clone())>
-                            {name}
-                        </button>
-                        " "
-                        <span class="aliases">{aliases}</span>
-                        <span class="flow">{flow}</span>
-                    </div>
-                }
+        let groups = Category::ALL.into_iter().map(Some).chain([None]);
+        groups
+            .filter_map(|group| {
+                let here: Vec<_> = rows.iter().filter(|r| r.0 == group).cloned().collect();
+                (!here.is_empty()).then(|| {
+                    let title = group.map_or("Sans type", Category::plural);
+                    view! {
+                        <section class="elements">
+                            <h3 class="heading">{title}</h3>
+                            {here.into_iter().map(|(_, name, key, aliases, flow)| row(st, name, key, aliases, flow)).collect_view()}
+                        </section>
+                    }
+                })
             })
             .collect_view()
             .into_any()
+    }
+}
+
+fn row(st: State, name: String, key: String, aliases: String, flow: Vec<usize>) -> impl IntoView {
+    let focused = {
+        let key = key.clone();
+        move || st.focus.get().as_deref() == Some(key.as_str())
+    };
+    let flow = flow
+        .into_iter()
+        .map(|beat| view! { <button class="at" on:click=move |_| open(st, beat)>{st.beat_label(beat)}</button> })
+        .collect_view();
+    view! {
+        <div class="element" class:focused=focused>
+            <button class="name" title="Surligner ses beats" on:click=move |_| st.toggle_focus(key.clone())>
+                {name}
+            </button>
+            " "
+            <span class="aliases">{aliases}</span>
+            <span class="flow">{flow}</span>
+        </div>
     }
 }
 
@@ -154,12 +164,12 @@ fn Warnings() -> impl IntoView {
 #[component]
 fn Follow() -> impl IntoView {
     let st = expect_context::<State>();
-    let followed = move || -> Option<(String, Vec<(usize, &'static str)>)> {
+    let followed = move || -> Option<(String, Vec<usize>)> {
         if st.tab.get() == Tab::Elements {
             let key = st.focus.get()?;
             st.analysis.with(|a| {
                 let e = a.elements.iter().find(|e| e.key == key)?;
-                Some((e.name.clone(), e.occurrences.iter().map(|o| (o.at.0, o.kind.symbol())).collect()))
+                Some((e.name.clone(), e.occurrences.iter().map(|o| o.at.0).collect()))
             })
         } else {
             let name = st.speaker.get()?;
@@ -169,7 +179,7 @@ fn Follow() -> impl IntoView {
                     let id = st.beats.with(|b| b.get(beat).copied());
                     let text =
                         st.story.with(|s| id.and_then(|id| s.find(id)).map(|n| n.text.clone()).unwrap_or_default());
-                    scenar::fountain::lines_of(&text, &name).into_iter().map(move |_| (beat, "—"))
+                    scenar::fountain::lines_of(&text, &name).into_iter().map(move |_| beat)
                 })
                 .collect();
             Some((name, hits))
@@ -183,7 +193,7 @@ fn Follow() -> impl IntoView {
         let count = hits.len();
         let marks = hits
             .into_iter()
-            .map(|(beat, symbol)| view! { <button class="at" on:click=move |_| open(st, beat)>{symbol}" "{st.beat_label(beat)}</button> })
+            .map(|beat| view! { <button class="at" on:click=move |_| open(st, beat)>{st.beat_label(beat)}</button> })
             .collect_view();
         Some(view! {
             <section class="follow">

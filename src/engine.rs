@@ -1,16 +1,15 @@
-//! The dependency engine: what beats declare, pay off and mention.
+//! The elements engine: what comes back in the story, and where.
 //!
-//! A beat names an element the way code names a variable. `@pistolet`
-//! declares it, its setup, and may give it aliases: `@pistolet(flingue,
-//! arme)`. `!pistolet` is its payoff, under its name or an alias. Any other
-//! occurrence of the name or of an alias, as whole words, regardless of case
-//! but not of accents, is a mention. Plurals are not guessed: a variant is an
-//! alias.
+//! A beat tags an element with `@`: `@pistolet`, with its type
+//! `@objet:pistolet`, `@concept:courage` or `@personnage:anne`, and maybe
+//! aliases: `@objet:pistolet(flingue, arme)`. `!` tags as `@` does, for the
+//! stories written when it meant a payoff. Any other occurrence of the name
+//! or of an alias, as whole words, regardless of case but not of accents, is
+//! a mention. Plurals are not guessed: a variant is an alias.
 //!
-//! Read in story order, the occurrences are checked like a compiler checks
-//! variables, by the four rules of [`Rule`]. The engine sees only the texts
-//! of the beats, in order: the caller leaves archived beats out, so they count
-//! as nonexistent.
+//! The one warning is an element that appears only once. The engine sees
+//! only the texts of the beats, in order: the caller leaves archived beats
+//! out, so they count as nonexistent.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -18,17 +17,36 @@ use std::ops::Range;
 /// What an occurrence does to its element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
-    Setup,
+    /// Written with `@` (or `!`).
+    Tagged,
     Mention,
-    Payoff,
 }
 
-impl Kind {
-    pub fn symbol(self) -> &'static str {
+/// What an element is, as its tag says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Category {
+    Object,
+    Concept,
+    Character,
+}
+
+impl Category {
+    pub const ALL: [Category; 3] = [Category::Object, Category::Concept, Category::Character];
+
+    /// The prefix that gives it in a tag, `objet` in `@objet:pistolet`.
+    pub fn prefix(self) -> &'static str {
         match self {
-            Kind::Setup => "▲",
-            Kind::Mention => "●",
-            Kind::Payoff => "■",
+            Category::Object => "objet",
+            Category::Concept => "concept",
+            Category::Character => "personnage",
+        }
+    }
+
+    pub fn plural(self) -> &'static str {
+        match self {
+            Category::Object => "Objets",
+            Category::Concept => "Concepts",
+            Category::Character => "Personnages",
         }
     }
 }
@@ -52,30 +70,23 @@ pub struct Element {
     /// The lowercase words that identify it.
     pub key: String,
     pub aliases: Vec<String>,
+    /// The first type a tag of it gives.
+    pub category: Option<Category>,
     /// In story order.
     pub occurrences: Vec<Occurrence>,
 }
 
-/// The four ways an element can break the story.
+/// What is worth a second look about an element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rule {
-    /// A payoff or a mention comes before the first setup.
-    UsedBeforeDeclared,
-    /// A payoff with no setup anywhere.
-    PaidUndeclared,
-    /// A setup after the first one.
-    DeclaredTwice,
-    /// A setup with no payoff after it.
-    NeverPaid,
+    /// It never comes back.
+    Once,
 }
 
 impl Rule {
     pub fn message(self) -> &'static str {
         match self {
-            Rule::UsedBeforeDeclared => "rappelé avant d'être semé",
-            Rule::PaidUndeclared => "récolté sans avoir été semé",
-            Rule::DeclaredTwice => "semé deux fois",
-            Rule::NeverPaid => "semé mais jamais récolté",
+            Rule::Once => "n'apparaît qu'une fois",
         }
     }
 }
@@ -121,32 +132,28 @@ impl Analysis {
         self.elements.iter().position(|e| e.key == key)
     }
 
-    /// What depends on what: from the first setup of each element to each
-    /// payoff after it, in order of elements, then of payoffs.
+    /// Each element from where it appears to where it comes back next, in
+    /// another beat: in order of elements, then of the story.
     pub fn dependencies(&self) -> Vec<Dependency> {
         self.elements
             .iter()
             .enumerate()
             .flat_map(|(element, el)| {
-                let setup = el.occurrences.iter().find(|o| o.kind == Kind::Setup).map(|o| o.at);
-                setup.into_iter().flat_map(move |setup| {
-                    el.occurrences
-                        .iter()
-                        .filter(move |o| o.kind == Kind::Payoff && o.at > setup)
-                        .map(move |o| Dependency { element, setup, payoff: o.at })
-                })
+                let mut beats: Vec<Position> = el.occurrences.iter().map(|o| o.at).collect();
+                beats.dedup_by_key(|at| at.0);
+                beats.windows(2).map(|w| Dependency { element, from: w[0], to: w[1] }).collect::<Vec<_>>()
             })
             .collect()
     }
 }
 
-/// A payoff that rests on a setup.
+/// An element coming back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Dependency {
     /// Index into [`Analysis::elements`].
     pub element: usize,
-    pub setup: Position,
-    pub payoff: Position,
+    pub from: Position,
+    pub to: Position,
 }
 
 /// Checks the beats of a story, given in story order.
@@ -164,14 +171,15 @@ pub fn analyze<'a>(texts: impl IntoIterator<Item = &'a str>) -> Analysis {
     let mut elements: Vec<Element> = Vec::new();
     let mut index: HashMap<Vec<String>, usize> = HashMap::new();
 
-    // Setups first, so that every name and alias is known before payoffs
-    // resolve against them, wherever they stand.
+    // Tags first, so that every name and alias is known before mentions
+    // are looked for, wherever they stand.
     let mut phrases: Vec<(Vec<String>, usize)> = Vec::new();
     for (b, (marks, _)) in beats.iter().enumerate() {
-        for m in marks.iter().filter(|m| m.kind == Kind::Setup) {
+        for m in marks {
             let e = intern(&mut elements, &mut index, &m.name);
             phrases.push((key(&m.name), e));
-            elements[e].occurrences.push(Occurrence { kind: Kind::Setup, at: (b, m.span.start), end: m.span.end });
+            elements[e].category = elements[e].category.or(m.category);
+            elements[e].occurrences.push(Occurrence { kind: Kind::Tagged, at: (b, m.span.start), end: m.span.end });
             for alias in &m.aliases {
                 let words = key(alias);
                 if words.is_empty() || phrases.iter().any(|(p, _)| *p == words) {
@@ -184,16 +192,6 @@ pub fn analyze<'a>(texts: impl IntoIterator<Item = &'a str>) -> Analysis {
         }
     }
     let declared: HashMap<Vec<String>, usize> = phrases.into_iter().rev().collect();
-
-    for (b, (marks, _)) in beats.iter().enumerate() {
-        for m in marks.iter().filter(|m| m.kind == Kind::Payoff) {
-            let e = match declared.get(&key(&m.name)) {
-                Some(&e) => e,
-                None => intern(&mut elements, &mut index, &m.name),
-            };
-            elements[e].occurrences.push(Occurrence { kind: Kind::Payoff, at: (b, m.span.start), end: m.span.end });
-        }
-    }
 
     // Mentions, longest phrase first, so that an alias of two words is not
     // also counted as its last word.
@@ -221,31 +219,13 @@ pub fn analyze<'a>(texts: impl IntoIterator<Item = &'a str>) -> Analysis {
     }
     elements.sort_by_key(|el| el.occurrences.first().map(|o| o.at));
 
-    let mut warnings = Vec::new();
-    for (e, el) in elements.iter().enumerate() {
-        let mut warn = |rule, beat| warnings.push(Warning { rule, element: e, beat });
-        let setups: Vec<Position> = el.occurrences.iter().filter(|o| o.kind == Kind::Setup).map(|o| o.at).collect();
-        match setups.first() {
-            None => {
-                for o in el.occurrences.iter().filter(|o| o.kind == Kind::Payoff) {
-                    warn(Rule::PaidUndeclared, o.at.0);
-                }
-            }
-            Some(&first) => {
-                for o in el.occurrences.iter().filter(|o| o.kind != Kind::Setup && o.at < first) {
-                    warn(Rule::UsedBeforeDeclared, o.at.0);
-                }
-                for s in &setups[1..] {
-                    warn(Rule::DeclaredTwice, s.0);
-                }
-                if !el.occurrences.iter().any(|o| o.kind == Kind::Payoff && o.at > first) {
-                    warn(Rule::NeverPaid, first.0);
-                }
-            }
-        }
-    }
-    warnings.sort_by_key(|w| (w.beat, w.element, w.rule));
-    warnings.dedup();
+    let mut warnings: Vec<Warning> = elements
+        .iter()
+        .enumerate()
+        .filter(|(_, el)| el.occurrences.len() == 1)
+        .map(|(e, el)| Warning { rule: Rule::Once, element: e, beat: el.occurrences[0].at.0 })
+        .collect();
+    warnings.sort_by_key(|w| (w.beat, w.element));
 
     Analysis { elements, warnings }
 }
@@ -258,16 +238,19 @@ fn intern(elements: &mut Vec<Element>, index: &mut HashMap<Vec<String>, usize>, 
             name: phrase.to_string(),
             key: words.join(" "),
             aliases: Vec::new(),
+            category: None,
             occurrences: Vec::new(),
         });
         elements.len() - 1
     })
 }
 
-/// A setup or payoff written in a text.
+/// A tag written in a text.
 struct Marker {
-    kind: Kind,
+    category: Option<Category>,
     name: String,
+    /// Bytes of the name.
+    at: Range<usize>,
     aliases: Vec<String>,
     /// Bytes of the whole marker, aliases included.
     span: Range<usize>,
@@ -316,8 +299,8 @@ fn name_length(s: &str) -> usize {
     end
 }
 
-/// `text` as it reads on the page: each setup and payoff by its name alone,
-/// without its sign or its aliases.
+/// `text` as it reads on the page: each tag by its name alone, without its
+/// sign, its type or its aliases.
 pub fn plain(text: &str) -> String {
     let mut out = String::new();
     let mut at = 0;
@@ -329,12 +312,12 @@ pub fn plain(text: &str) -> String {
     out + &text[at..]
 }
 
-/// Where `text` holds its setups and payoffs: each element's name as
-/// `"name"`, and what [`plain`] drops, its sign and its aliases, as `"sign"`.
+/// Where `text` holds its tags: each element's name as `"name"`, and what
+/// [`plain`] drops, its sign, type and aliases, as `"sign"`.
 pub fn marks(text: &str) -> Vec<(Range<usize>, &'static str)> {
     let mut out = Vec::new();
     for m in markers(text) {
-        let name = m.span.start + 1..m.span.start + 1 + m.name.len();
+        let name = m.at.clone();
         out.push((m.span.start..name.start, "sign"));
         if name.end < m.span.end {
             out.push((name.end..m.span.end, "sign"));
@@ -344,27 +327,34 @@ pub fn marks(text: &str) -> Vec<(Range<usize>, &'static str)> {
     out
 }
 
-/// The setups and payoffs of `text`. A marker starts a word: `@` or `!`
-/// right after a letter, as in an address or `Bang!`, is plain text.
+/// The tags of `text`. A tag starts a word: `@` or `!` right after a
+/// letter, as in an address or `Bang!`, is plain text.
 fn markers(text: &str) -> Vec<Marker> {
     let mut out = Vec::new();
     let mut after_word = false;
     let mut chars = text.char_indices().peekable();
     while let Some((i, c)) = chars.next() {
-        let kind = match c {
-            '@' => Some(Kind::Setup),
-            '!' => Some(Kind::Payoff),
-            _ => None,
+        let sign = matches!(c, '@' | '!') && !after_word;
+        // The type, if the tag gives one: `objet:` in `@objet:pistolet`.
+        let (category, skip) = if sign {
+            let rest = &text[i + 1..];
+            Category::ALL
+                .into_iter()
+                .find_map(|k| {
+                    let p = k.prefix();
+                    (rest.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p)) && rest[p.len()..].starts_with(':'))
+                        .then_some((Some(k), p.len() + 1))
+                })
+                .unwrap_or((None, 0))
+        } else {
+            (None, 0)
         };
-        let len = if kind.is_some() && !after_word { name_length(&text[i + 1..]) } else { 0 };
-        if let Some(kind) = kind
-            && len > 0
-        {
-            let start = i + 1;
+        let len = if sign { name_length(&text[i + 1 + skip..]) } else { 0 };
+        if len > 0 {
+            let start = i + 1 + skip;
             let mut end = start + len;
             let mut aliases = Vec::new();
-            if kind == Kind::Setup
-                && let Some(inner) = text[end..].strip_prefix('(')
+            if let Some(inner) = text[end..].strip_prefix('(')
                 && let Some(close) = inner.find([')', '\n'])
                 && inner[close..].starts_with(')')
             {
@@ -372,7 +362,13 @@ fn markers(text: &str) -> Vec<Marker> {
                     inner[..close].split(',').map(str::trim).filter(|a| !a.is_empty()).map(String::from).collect();
                 end += close + 2;
             }
-            out.push(Marker { kind, name: text[start..start + len].to_string(), aliases, span: i..end });
+            out.push(Marker {
+                category,
+                name: text[start..start + len].to_string(),
+                at: start..start + len,
+                aliases,
+                span: i..end,
+            });
             while chars.next_if(|&(j, _)| j < end).is_some() {}
             after_word = text[..end].chars().next_back().is_some_and(is_word);
             continue;
@@ -398,51 +394,34 @@ mod tests {
     }
 
     #[test]
-    fn setup_then_payoff_is_clean() {
-        let t = ["Un @pistolet dans le tiroir.", "Le pistolet brille.", "Elle tire : !pistolet."];
-        assert!(warnings(&t).is_empty());
-        assert_eq!(kinds(&t, "pistolet"), [(Kind::Setup, 0), (Kind::Mention, 1), (Kind::Payoff, 2)]);
+    fn an_element_that_comes_back_is_clean_and_one_that_never_does_warns() {
+        let t = ["Un @objet:pistolet dans le tiroir.", "Le pistolet brille.", "Une @lettre."];
+        assert_eq!(warnings(&t), [(Rule::Once, "lettre".into(), 2)]);
+        assert_eq!(kinds(&t, "pistolet"), [(Kind::Tagged, 0), (Kind::Mention, 1)]);
+        let a = analyze(t);
+        assert_eq!(a.elements.iter().map(|e| e.category).collect::<Vec<_>>(), [Some(Category::Object), None]);
     }
 
     #[test]
-    fn setup_without_payoff_is_never_paid() {
-        assert_eq!(warnings(&["Une @lettre.", "La lettre."]), [(Rule::NeverPaid, "lettre".into(), 0)]);
-    }
-
-    #[test]
-    fn payoff_before_its_only_setup_is_used_before_declared_and_never_paid() {
+    fn a_bang_tags_as_an_at_does_and_order_does_not_matter() {
+        assert_eq!(warnings(&["!radio", "@radio"]), []);
         assert_eq!(
-            warnings(&["!radio", "@radio"]),
-            [(Rule::UsedBeforeDeclared, "radio".into(), 0), (Rule::NeverPaid, "radio".into(), 1)]
+            kinds(&["La radio.", "@radio", "!radio"], "radio"),
+            [(Kind::Mention, 0), (Kind::Tagged, 1), (Kind::Tagged, 2)]
         );
     }
 
     #[test]
-    fn mention_before_setup_is_used_before_declared() {
-        assert_eq!(
-            warnings(&["La radio grésille.", "Une @radio.", "!radio"]),
-            [(Rule::UsedBeforeDeclared, "radio".into(), 0)]
-        );
+    fn the_type_is_the_first_given_and_is_not_part_of_the_name() {
+        let a = analyze(["@Chien", "@personnage:chien", "@concept:Chien"]);
+        assert_eq!(a.elements.len(), 1);
+        assert_eq!(a.elements[0].category, Some(Category::Character));
+        assert_eq!(plain("Du @concept:courage(cran)."), "Du courage.");
+        assert_eq!(analyze(["@vide:rien"]).elements[0].name, "vide");
     }
 
     #[test]
-    fn order_counts_within_a_beat() {
-        assert_eq!(warnings(&["@x puis !x"]), []);
-        assert_eq!(warnings(&["x puis @x et !x"]), [(Rule::UsedBeforeDeclared, "x".into(), 0)]);
-    }
-
-    #[test]
-    fn payoff_without_setup_is_paid_undeclared() {
-        assert_eq!(warnings(&["La !clé."]), [(Rule::PaidUndeclared, "clé".into(), 0)]);
-    }
-
-    #[test]
-    fn second_setup_is_declared_twice() {
-        assert_eq!(warnings(&["@chien", "@Chien", "!chien"]), [(Rule::DeclaredTwice, "chien".into(), 1)]);
-    }
-
-    #[test]
-    fn aliases_resolve_payoffs_and_mentions() {
+    fn aliases_resolve_tags_and_mentions() {
         let t = [
             "Un @pistolet(flingue, vieux revolver, arme) caché.",
             "Le FLINGUE, ce vieux revolver.",
@@ -451,7 +430,7 @@ mod tests {
         assert!(warnings(&t).is_empty());
         assert_eq!(
             kinds(&t, "pistolet"),
-            [(Kind::Setup, 0), (Kind::Mention, 1), (Kind::Mention, 1), (Kind::Payoff, 2)]
+            [(Kind::Tagged, 0), (Kind::Mention, 1), (Kind::Mention, 1), (Kind::Tagged, 2)]
         );
         let a = analyze(t);
         assert_eq!(a.elements[0].aliases, ["flingue", "vieux revolver", "arme"]);
@@ -460,7 +439,7 @@ mod tests {
     #[test]
     fn mentions_are_whole_words_with_accents_and_no_plurals() {
         let t = ["La @clé.", "Les clés, la cle, le porte-clé, CLÉ !clé"];
-        assert_eq!(kinds(&t, "clé"), [(Kind::Setup, 0), (Kind::Mention, 1), (Kind::Mention, 1), (Kind::Payoff, 1)]);
+        assert_eq!(kinds(&t, "clé"), [(Kind::Tagged, 0), (Kind::Mention, 1), (Kind::Mention, 1), (Kind::Tagged, 1)]);
     }
 
     #[test]
@@ -473,12 +452,12 @@ mod tests {
 
     #[test]
     fn marks_cover_signs_and_aliases_apart_from_names() {
-        let text = "Un @pistolet(arme) ici, !pistolet.";
+        let text = "Un @objet:pistolet(arme) ici, !pistolet.";
         let mut marks: Vec<(&str, &str)> = marks(text).into_iter().map(|(r, k)| (&text[r], k)).collect();
         marks.sort();
         assert_eq!(
             marks,
-            [("!", "sign"), ("(arme)", "sign"), ("@", "sign"), ("pistolet", "name"), ("pistolet", "name")]
+            [("!", "sign"), ("(arme)", "sign"), ("@objet:", "sign"), ("pistolet", "name"), ("pistolet", "name")]
         );
     }
 
@@ -495,10 +474,10 @@ mod tests {
     }
 
     #[test]
-    fn dependencies_run_from_the_first_setup_to_each_later_payoff() {
-        let a = analyze(["!x", "@x", "!x et @x", "!x"]);
-        let d: Vec<_> = a.dependencies().iter().map(|d| (d.setup.0, d.payoff.0)).collect();
-        assert_eq!(d, [(1, 2), (1, 3)]);
+    fn dependencies_run_from_each_beat_an_element_is_in_to_the_next() {
+        let a = analyze(["@x", "rien", "x et x", "!x"]);
+        let d: Vec<_> = a.dependencies().iter().map(|d| (d.from.0, d.to.0)).collect();
+        assert_eq!(d, [(0, 2), (2, 3)]);
     }
 
     #[test]
@@ -515,7 +494,7 @@ mod tests {
         let names: Vec<_> = a.in_beat(0).iter().map(|&(e, k)| (a.elements[e].name.clone(), k)).collect();
         assert_eq!(
             names,
-            [("lettre".into(), Kind::Setup), ("pistolet".into(), Kind::Setup), ("lettre".into(), Kind::Mention)]
+            [("lettre".into(), Kind::Tagged), ("pistolet".into(), Kind::Tagged), ("lettre".into(), Kind::Mention)]
         );
     }
 }

@@ -4,7 +4,7 @@
 //! boneyard (`/* … */`) and page breaks (`===`) are dropped.
 //!
 //! shortcut: a line forced with Fountain's `@` (character) or `!` (action)
-//! keeps its sign, which Scenar reads as a setup or a payoff; strip them if
+//! keeps its sign, which Scenar reads as a tag; strip them if
 //! imported scripts use them often.
 
 use std::ops::Range;
@@ -300,7 +300,7 @@ fn wrap(line: &str, width: usize) -> Vec<String> {
 }
 
 /// A beat as the page sets it, line by line: each line's element (see
-/// [`elements`]) and its text, without the signs of setups and payoffs,
+/// [`elements`]) and its text, without the signs of tags,
 /// broken to the element's column. The editor counts pages by it and the
 /// PDF prints it, so both break pages alike.
 pub fn set(text: &str) -> Vec<(&'static str, String)> {

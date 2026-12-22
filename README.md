@@ -1,8 +1,8 @@
 # Scenar
 
-Un atelier d'écriture de scénario qui vérifie les dépendances comme un
-compilateur : `@pistolet` sème un élément (setup), `!pistolet` le récolte
-(payoff), et chaque autre occurrence du nom ou d'un alias le rappelle.
+Un atelier d'écriture de scénario qui suit les éléments qui reviennent :
+`@objet:pistolet`, `@concept:pardon` ou `@personnage:anne` marque un élément
+et son type, et chaque autre occurrence du nom ou d'un alias le fait revenir.
 La page est en Rust compilé en WASM avec Leptos. Sur `/`, le scénario est un
 brouillon qui ne vit que dans le navigateur ; [Sauver] le met sur le serveur
 sous un lien `/<16 caractères>`, que tous ceux qui l'ont éditent ensemble,
