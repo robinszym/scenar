@@ -54,6 +54,7 @@ pub fn Panel() -> impl IntoView {
         Tab::History => view! { <super::versions::History/> }.into_any(),
         Tab::Branches => super::versions::branches(st).into_any(),
         Tab::Pages => super::versions::lock(st).into_any(),
+        Tab::Settings => super::versions::settings(st).into_any(),
         Tab::Open => view! { <super::Open/> }.into_any(),
         Tab::Export => super::export(st),
         Tab::Mine => super::timeline::mine(st).into_any(),

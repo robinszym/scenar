@@ -52,8 +52,10 @@ pub fn History() -> impl IntoView {
             Some((v, _)) => format!("{n} beat{} changé{} depuis v{}.", plural(n), plural(n), v.n),
         }
     };
+    // The history as git draws it: one line, the draft on top, then each
+    // version, newest first; the one the changes are counted from is marked.
     let rows = move || {
-        let on = st.open_version.get();
+        let base = st.against.with(|a| a.as_ref().map(|(v, _)| v.n));
         st.versions
             .get()
             .into_iter()
@@ -62,16 +64,39 @@ pub fn History() -> impl IntoView {
                 let n = v.n;
                 let title = if v.name.is_empty() { "Sans nom".to_string() } else { v.name.clone() };
                 let by = if v.by.is_empty() { String::new() } else { format!(" · {}", v.by) };
+                let fork = move |_| {
+                    if storage::confirm(&format!(
+                        "Créer un fork de v{n} ? C'est un nouveau scénario, sur son propre lien, qui part de cette version. Celui-ci ne change pas."
+                    )) {
+                        st.fork(n);
+                    }
+                };
                 view! {
-                    <button class="row link version" class:sel=on == Some(n) title="Ouvrir cette version, en lecture"
-                        on:click=move |_| st.open_version.set(Some(n))>
-                        <span class="number">{format!("v{n}")}</span>
-                        <span class="label">{title}</span>
-                        <span class="mute">{super::comments::when(v.at)}{by}</span>
-                    </button>
+                    <li class="node" class:base=base == Some(n) class:sel=move || st.open_version.get() == Some(n)>
+                        <div class="commit">
+                            <span class="number">{format!("v{n}")}</span>
+                            <span class="label">{title}</span>
+                        </div>
+                        <div class="mute">
+                            {super::comments::when(v.at)}{by}
+                            {(base == Some(n)).then(|| view! { <span class="tag">"changements depuis ici"</span> })}
+                        </div>
+                        <div class="actions">
+                            <button class="btn" title="La lire, comparée à la précédente"
+                                on:click=move |_| st.open_version.set(Some(n))>"Ouvrir"</button>
+                            <button class="btn" title="Un nouveau scénario qui part de cette version" on:click=fork>"Fork"</button>
+                        </div>
+                    </li>
                 }
             })
             .collect_view()
+    };
+    let draft = move || {
+        let n = st.changes.with(|c| c.count());
+        match n {
+            0 => "Brouillon · rien de changé".to_string(),
+            n => format!("Brouillon · {n} changement{}", plural(n)),
+        }
     };
     let gone = move || {
         st.changes.with(|c| c.removed.get(&None).cloned()).map(|texts| {
@@ -92,7 +117,59 @@ pub fn History() -> impl IntoView {
         </section>
         <section>
             <h3 class="heading">"Versions"</h3>
-            <div class="tree">{rows}</div>
+            <ol class="graph">
+                <li class="node draft" class:sel=move || st.open_version.get().is_none()>
+                    <button class="commit" on:click=move |_| st.open_version.set(None)><span class="label">{draft}</span></button>
+                </li>
+                {rows}
+            </ol>
+        </section>
+    }
+    .into_any()
+}
+
+/// Versions › Réglages: the version the green margins count the changes
+/// from.
+pub fn settings(st: State) -> impl IntoView {
+    if st.link.is_none() || st.reader {
+        return view! { <p class="hint">"Les réglages des versions sont à qui écrit le scénario, une fois sauvé."</p> }
+            .into_any();
+    }
+    let base = move || st.against.with(|a| a.as_ref().map(|(v, _)| v.n));
+    let pick = move |ev: leptos::ev::Event| {
+        let n: Option<u32> = event_target_value(&ev).parse().ok();
+        if let Some(v) = n.and_then(|n| st.versions.with_untracked(|l| l.iter().find(|v| v.n == n).cloned())) {
+            st.compare(v);
+        }
+    };
+    let options = move || {
+        let last = st.versions.with(|l| l.last().map(|v| v.n));
+        st.versions
+            .get()
+            .into_iter()
+            .rev()
+            .map(|v| {
+                let mut label = if v.name.is_empty() { format!("v{}", v.n) } else { format!("v{} · {}", v.n, v.name) };
+                if Some(v.n) == last {
+                    label.push_str(" (la dernière)");
+                }
+                view! { <option value=v.n.to_string() selected=move || base() == Some(v.n)>{label}</option> }
+            })
+            .collect_view()
+    };
+    view! {
+        <section>
+            <h3 class="heading">"Montrer les changements depuis"</h3>
+            {move || if st.versions.with(Vec::is_empty) {
+                view! { <p class="hint">"Crée une première version : les changements se comptent à partir d'elle."</p> }.into_any()
+            } else {
+                view! {
+                    <div class="kept">
+                        <select class="pick" on:change=pick>{options}</select>
+                        <span class="hint">"Chaque beat changé depuis cette version a une marge verte ; un clic dessus montre ce qui a changé."</span>
+                    </div>
+                }.into_any()
+            }}
         </section>
     }
     .into_any()

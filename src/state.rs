@@ -36,6 +36,7 @@ pub enum Tab {
     History,
     Branches,
     Pages,
+    Settings,
     Open,
     Export,
     Mine,
@@ -53,6 +54,7 @@ impl Tab {
             Tab::History => "Historique",
             Tab::Branches => "Branches",
             Tab::Pages => "Pages",
+            Tab::Settings => "Réglages",
             Tab::Open => "Ouvrir",
             Tab::Export => "Exporter",
             Tab::Mine => "Mes scénarios",
@@ -89,7 +91,7 @@ impl Group {
         match self {
             Group::Write => &[Tab::Insert, Tab::Elements, Tab::Cast, Tab::Length],
             Group::Review => &[Tab::Reviews, Tab::Share],
-            Group::Versions => &[Tab::History, Tab::Branches, Tab::Pages],
+            Group::Versions => &[Tab::History, Tab::Branches, Tab::Pages, Tab::Settings],
             Group::File => &[Tab::Open, Tab::Export, Tab::Mine],
         }
     }
@@ -533,6 +535,29 @@ impl State {
                 // The draft stays in this browser, so it is still here after.
                 Err(e) if e == link::SIGN_IN => storage::go(&link::sign_in_url()),
                 Err(e) => storage::alert(&format!("Le lien n'a pas pu être créé : {e}.")),
+            }
+        });
+    }
+
+    /// Makes a new story from the version `n`, on its own link, and opens
+    /// it: a fork, as on GitHub; this one stays as it is.
+    pub fn fork(&self, n: u32) {
+        let Some(id) = self.link else { return };
+        leptos::task::spawn_local(async move {
+            let Some(mut story) = link::version(id, n).await else {
+                storage::alert("La version n'a pas pu être lue.");
+                return;
+            };
+            story.title = format!("{} (fork de v{n})", story.title.trim());
+            let update = Shared::of(&story).encode();
+            match link::create(update.clone()).await {
+                Ok(new) => {
+                    storage::keep_copy(&new, &update);
+                    storage::remember(&new, &story.title);
+                    storage::go(&format!("/{new}"));
+                }
+                Err(e) if e == link::SIGN_IN => storage::go(&link::sign_in_url()),
+                Err(e) => storage::alert(&format!("Le fork n'a pas pu être créé : {e}.")),
             }
         });
     }
