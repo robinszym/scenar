@@ -281,7 +281,7 @@ pub fn Circle() -> impl IntoView {
                 <div class="links">{marks}</div>
                 <h3 class="heading">"Afficher"</h3>
                 <label class="option"><input type="checkbox" prop:checked=show_ties
-                    on:change=move |ev| show_ties.set(event_target_checked(&ev))/>" setups → payoffs"</label>
+                    on:change=move |ev| show_ties.set(event_target_checked(&ev))/>" semés → récoltés"</label>
                 <label class="option"><input type="checkbox" prop:checked=show_mirrors
                     on:change=move |ev| show_mirrors.set(event_target_checked(&ev))/>" miroirs"</label>
             </aside>

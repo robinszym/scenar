@@ -72,10 +72,10 @@ pub enum Rule {
 impl Rule {
     pub fn message(self) -> &'static str {
         match self {
-            Rule::UsedBeforeDeclared => "utilisé avant d'être déclaré",
-            Rule::PaidUndeclared => "payé sans avoir été déclaré",
-            Rule::DeclaredTwice => "déclaré deux fois",
-            Rule::NeverPaid => "déclaré mais jamais payé",
+            Rule::UsedBeforeDeclared => "rappelé avant d'être semé",
+            Rule::PaidUndeclared => "récolté sans avoir été semé",
+            Rule::DeclaredTwice => "semé deux fois",
+            Rule::NeverPaid => "semé mais jamais récolté",
         }
     }
 }

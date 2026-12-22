@@ -38,7 +38,7 @@ pub fn Panel() -> impl IntoView {
         Tab::Elements => view! {
             <Follow/>
             <section>
-                <p class="legend">"▲ posé (@) · ● mentionné · ■ payé (!)"</p>
+                <p class="legend">"▲ semé (@) · ● rappelé · ■ récolté (!)"</p>
                 <Elements/>
             </section>
             <section>
@@ -82,7 +82,7 @@ fn Elements() -> impl IntoView {
                 .collect::<Vec<_>>()
         });
         if rows.is_empty() {
-            return view! { <p class="empty">"Aucun élément. Écris @nom dans un beat pour en déclarer un."</p> }
+            return view! { <p class="empty">"Aucun élément. Écris @nom dans un beat pour en semer un."</p> }
                 .into_any();
         }
         rows.into_iter()
