@@ -90,7 +90,7 @@ pub struct Node {
 }
 
 /// The colours a scene can take, as CSS names them.
-pub const COLORS: [&str; 5] = ["#c94f4f", "#d9a03f", "#3f9a5a", "#4a7fc1", "#8e63b0"];
+pub const COLORS: [&str; 5] = ["#d9a03f", "#3f9a5a", "#4a7fc1", "#8e63b0", "#9a6a4a"];
 
 impl Node {
     /// A new block of `level`, and below it one new block of each lower

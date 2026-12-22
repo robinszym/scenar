@@ -1,6 +1,8 @@
 //! The script read aloud by the browser's voices: a narrator, and for each
 //! character a voice of their own, or their own pitch when voices lack.
 
+use std::rc::Rc;
+
 use leptos::prelude::*;
 use scenar::aloud::{Said, said};
 use wasm_bindgen::prelude::*;
@@ -27,7 +29,7 @@ pub fn read(st: State, from: Option<u64>) {
         }
     }
     let turn = st.reading_turn.get_value();
-    say(st, voice, StoredValue::new_local((lines, cast)), 0, turn);
+    say(st, voice, Rc::new((lines, cast)), 0, turn);
 }
 
 pub fn stop(st: State) {
@@ -38,7 +40,9 @@ pub fn stop(st: State) {
     }
 }
 
-type Script = StoredValue<(Vec<Said>, Vec<String>), LocalStorage>;
+/// What is said, and the cast. Not a signal: those go with the menu it was
+/// started from.
+type Script = Rc<(Vec<Said>, Vec<String>)>;
 
 /// Says the line `i`, then the next, until `turn` is over.
 fn say(st: State, synthesis: SpeechSynthesis, script: Script, i: usize, turn: u32) {
@@ -46,12 +50,9 @@ fn say(st: State, synthesis: SpeechSynthesis, script: Script, i: usize, turn: u3
     if st.reading_turn.try_get_value() != Some(turn) {
         return;
     }
-    let line = script.with_value(|(lines, cast)| {
-        let line = lines.get(i)?.clone();
-        let rank = line.who.as_ref().and_then(|w| cast.iter().position(|c| c == w));
-        Some((line, rank))
-    });
-    let Some((line, rank)) = line else { return st.aloud.set(None) };
+    let (lines, cast) = &*script;
+    let Some(line) = lines.get(i).cloned() else { return st.aloud.set(None) };
+    let rank = line.who.as_ref().and_then(|w| cast.iter().position(|c| c == w));
     let Ok(words) = SpeechSynthesisUtterance::new_with_text(&line.text) else { return stop(st) };
     words.set_lang("fr-FR");
     let voices: Vec<SpeechSynthesisVoice> =

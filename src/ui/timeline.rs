@@ -51,7 +51,7 @@ fn color(st: State, id: u64) -> impl IntoView {
 fn summary(st: State, id: u64) -> impl IntoView {
     let now = move || st.story.with(|s| s.find(id).map(|n| n.summary.clone()).unwrap_or_default());
     view! {
-        <input class="summary" class:none=move || now().is_empty() aria-label="Résumé" placeholder="Résumé en une ligne" autocomplete="off"
+        <input class="summary" class:none=move || now().is_empty() aria-label="Résumé de la scène en une ligne" placeholder="+ résumé" autocomplete="off"
             prop:readOnly=st.reader prop:value=now
             on:click=move |ev| if !st.reader { ev.stop_propagation() }
             on:keydown=|ev| if ev.key() == "Enter" { _ = event_target::<web_sys::HtmlElement>(&ev).blur() }

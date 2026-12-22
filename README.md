@@ -16,6 +16,10 @@ en temps réel, grâce au CRDT Yrs.
   en-têtes de scène → scènes, paragraphes → beats).
 - `src/fdx.rs` : l'export et l'import `.fdx` (Final Draft).
 - `src/typing.rs` : Entrée, Tab et ce qui est proposé pendant la frappe.
+- `src/page.rs`, `src/pdf.rs` : la mise en page, page par page, et son PDF.
+- `src/replace.rs` : renommer un personnage, chercher et remplacer.
+- `src/grid.rs` : qui est dans chaque scène, en tableau et en `.csv`.
+- `src/aloud.rs` : ce que dit la lecture à voix haute.
 - `src/example.rs` : le scénario d'exemple de la première visite.
 - `src/state.rs`, `src/link.rs`, `src/dnd.rs`, `src/storage.rs`, `src/ui/` :
   la page ; `fonts/` : Courier Prime (OFL).

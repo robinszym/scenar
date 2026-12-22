@@ -62,7 +62,7 @@ pub fn Table() -> impl IntoView {
         <div class="table-view">
             <div class="opened-head">
                 <h2 class="heading">"Qui est dans chaque scène"</h2>
-                <span class="hint">"Un chiffre : le nombre de répliques, ou de fois où l'objet revient. Un point : là sans parler."</span>
+                <span class="hint">"1, 2… : ses répliques. Un point : là sans parler."</span>
                 <button class="btn" title="Pour Excel, Numbers…" on:click=export>"Exporter en .csv"</button>
                 <button class="btn" on:click=move |_| st.over.set(None)>"Fermer"</button>
             </div>

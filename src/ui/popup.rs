@@ -4,7 +4,7 @@
 
 use leptos::prelude::*;
 use scenar::fountain;
-use scenar::model::{Level, Side};
+use scenar::model::{Level, Side, Story};
 
 use super::timeline::Timeline;
 use crate::state::{Anchor, Popup, State};
@@ -72,30 +72,25 @@ fn menu(st: State, id: u64) -> AnyView {
     if let Some(child) = level.child() {
         items.push((format!("+ Ajouter {} à la fin", child.indefinite()), Box::new(move || add(Some(id), None))));
     }
-    if level == Level::Scene && !st.reader {
+    if st.reader {
+        items.clear();
+    } else if level != Level::Act {
         items.push((
             "⑂ Créer une variante".into(),
             Box::new(move || {
-                if let Some(v) = st.edit(|s| s.branch_off(id)) {
+                let variant = |s: &mut Story| if level == Level::Scene { s.branch_off(id) } else { s.add_variant(id) };
+                if let Some(v) = st.edit(variant) {
                     st.reveal(v);
                 }
             }),
         ));
     }
     if level == Level::Beat && !st.reader {
-        items.push((
-            "⑂ Écrire une autre version".into(),
-            Box::new(move || {
-                if let Some(v) = st.edit(|s| s.add_variant(id)) {
-                    st.reveal(v);
-                }
-            }),
-        ));
         if st.story.with_untracked(|s| s.variants(id).len()) > 1 {
             items.push((
-                "✓ Ne garder que cette version".into(),
+                "✓ Ne garder que cette variante".into(),
                 Box::new(move || {
-                    if storage::confirm("Garder cette version et supprimer les autres ?") {
+                    if storage::confirm("Garder cette variante et supprimer les autres ?") {
                         st.edit(|s| s.adopt(&[id]));
                     }
                 }),
@@ -111,10 +106,10 @@ fn menu(st: State, id: u64) -> AnyView {
             items.push((format!("‖ {label}"), Box::new(move || st.edit(|s| s.toggle_dual(id)))));
         }
     }
-    if level != Level::Act {
-        items.push(("▷ Lire à voix haute d'ici".into(), Box::new(move || super::aloud::read(st, Some(id)))));
+    items.push(("▷ Lire à voix haute d'ici".into(), Box::new(move || super::aloud::read(st, Some(id)))));
+    if !st.reader {
+        items.push(("× Archiver".into(), Box::new(move || st.archive(id))));
     }
-    items.push(("× Archiver".into(), Box::new(move || st.archive(id))));
     view! {
         <div class="heading">{level.name()}" · "{label}</div>
         {items

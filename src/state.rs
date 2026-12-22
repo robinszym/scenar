@@ -69,7 +69,7 @@ impl Tab {
             Tab::Share => "Partager",
             Tab::History => "Historique",
             Tab::Branches => "Branches",
-            Tab::Pages => "Pages",
+            Tab::Pages => "Numéros",
             Tab::Settings => "Réglages",
             Tab::Open => "Ouvrir",
             Tab::Export => "Exporter",
@@ -858,9 +858,18 @@ impl State {
         self.focus.update(|f| *f = if f.as_deref() == Some(&key) { None } else { Some(key) });
     }
 
+    /// Closes the panel where it covers the script: on a phone.
+    pub fn uncover(&self) {
+        let width = window().inner_width().ok().and_then(|w| w.as_f64());
+        if width.is_some_and(|w| w <= 600.0) {
+            self.panel.set(false);
+        }
+    }
+
     /// Selects the block `id` and scrolls the script to it: a scene or an act
     /// to its start, a beat to the middle of the view.
     pub fn reveal(&self, id: u64) {
+        self.uncover();
         self.select(id);
         self.scrolled_by_page_until.set(js_sys::Date::now() + 1200.0);
         set_timeout(move || storage::reveal(id), std::time::Duration::from_millis(30));

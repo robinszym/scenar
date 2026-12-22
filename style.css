@@ -153,6 +153,7 @@ a.row { color: inherit; text-decoration: none; }
 button.scene-cell { height: 4px; margin-right: 2px; background: var(--line); }
 button.scene-cell:hover { background: var(--mute); }
 button.scene-cell.warns { background: color-mix(in srgb, var(--mute) 45%, transparent); }
+button.scene-cell.colored { background: var(--c); }
 button.scene-cell.hl { background: var(--acc-soft); }
 button.scene-cell.sel { background: var(--acc); }
 
@@ -481,19 +482,26 @@ input.who:focus { outline: none; border-bottom-color: var(--acc); }
 .hit:hover b { color: var(--acc); }
 .undo { display: flex; justify-content: space-between; align-items: baseline; gap: 1em; margin: 0 0 14px; padding: 6px 10px; background: var(--tint); }
 .undo .mute { color: var(--mute); }
-/* The plan: a scene's colour, its title, and what happens in it. */
+/* The plan: a scene's colour, its title, and what happens in it. A summary
+   to write waits at the end of the title's line, not to lengthen the plan. */
 .chapters .row.link { height: auto; align-items: flex-start; }
+.chapters .label { position: relative; }
 .dot { flex: none; width: 24px; height: 1.6em; display: grid; place-items: center; }
-.dot::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c); border: 1px solid var(--c); }
+.dot::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c); border: 1px solid var(--c, var(--mute)); }
 .dot.none::before { background: none; border-color: var(--mute); }
 .summary { display: block; width: 100%; padding: 0; font: inherit; font-size: 0.8em; color: var(--mute); background: none; border: 0; text-overflow: ellipsis; }
 .summary:focus { outline: none; color: var(--ink); }
+.summary.none:not(:focus) { position: absolute; right: 0; top: 0; width: 5.4em; height: 2em; padding-left: 0.6em; background: var(--paper); cursor: pointer; }
+.row.sel .summary.none:not(:focus) { background: var(--sel); }
 @media (hover: hover) {
-  .dot.none, .summary.none::placeholder { opacity: 0; }
-  .row:hover .dot.none, .dot.none:focus-visible, .row:hover .summary.none::placeholder, .summary.none:focus::placeholder { opacity: 1; }
+  .row:not(:hover) > .dot.none:not(:focus-visible), .row:not(:hover) .summary.none:not(:focus) { opacity: 0; }
+  .row:hover .summary.none:not(:focus) { background: var(--line); }
+  .row.sel:hover .summary.none:not(:focus) { background: var(--sel); }
 }
-.reading .dot.none, .reading .summary.none { visibility: hidden; }
-button.scene-cell.colored { background: var(--c); }
+@media (hover: none) { .row:not(.sel) .summary.none:not(:focus) { display: none; } }
+/* For a reader, only what is filled in. */
+.dot.none:disabled { visibility: hidden; }
+.summary.none:read-only { display: none; }
 /* The table of scenes. */
 .table-view { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 1em var(--pad); }
 .table-view .opened-head .heading { margin: 0; }

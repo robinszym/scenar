@@ -299,7 +299,7 @@ pub fn Cast() -> impl IntoView {
         }
         let table = view! {
             <div class="actions">
-                <button class="btn" title="Qui est dans chaque scène" on:click=move |_| st.over.set(Some(Over::Table))>
+                <button class="btn" title="Qui est dans chaque scène" on:click=move |_| { st.uncover(); st.over.set(Some(Over::Table)); }>
                     "Tableau par scène"
                 </button>
             </div>
