@@ -384,3 +384,27 @@ kbd { font: inherit; font-size: 0.85em; color: var(--mute); text-transform: none
 .graph .tag { margin-left: 0.6em; color: #2e7d46; }
 .graph .actions { margin: 2px 0 0; gap: 4px 14px; font-size: 0.85em; }
 .version-now.quiet { color: var(--mute); }
+
+/* The circle, as on a Storyclock: the scenes round a dial, the acts in its
+   quarters, lines across from setups to payoffs, mirrors dashed. */
+.topbar .btn.on { color: var(--acc); }
+.circle-view { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 0 24px; padding: 1em var(--pad); }
+.circle { width: 100%; max-height: calc(100dvh - 160px); }
+.circle .rim { fill: none; stroke: var(--line); }
+.circle .scene { fill: none; stroke: var(--ink); stroke-opacity: 0.18; stroke-width: 16; cursor: pointer; }
+.circle .scene:hover, .circle .scene.on { stroke-opacity: 0.5; }
+.circle .scene.warns { stroke: var(--acc); }
+.circle .number { font: 10px var(--type); fill: var(--mute); pointer-events: none; }
+.circle .act-name { font: 11px var(--type); letter-spacing: 0.15em; text-transform: uppercase; fill: var(--mute); }
+.circle .act-mark { stroke: var(--ink); stroke-width: 2; }
+.circle .quarter { stroke: var(--mute); stroke-width: 2; }
+.circle .tie, .circle .mirror { fill: none; stroke: var(--mute); stroke-opacity: 0.6; stroke-width: 1.2; }
+.circle .mirror { stroke-dasharray: 4 4; }
+.circle .tie.lit, .circle .mirror.lit { stroke: var(--acc); stroke-opacity: 1; stroke-width: 2.4; }
+.circle-view.linking .scene { cursor: crosshair; }
+.circle-side .scene-name { font-weight: 700; margin-bottom: 8px; }
+.circle-side .heading { margin-top: 18px; }
+.circle-side .links { font-size: 0.85em; color: var(--mute); line-height: 1.8; }
+.circle-side .btn { margin-top: 8px; font-size: 0.85em; white-space: normal; }
+.circle-side .linking { color: var(--acc); }
+@media (max-width: 900px) { .circle-view { grid-template-columns: 1fr; } }

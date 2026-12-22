@@ -83,7 +83,15 @@ impl Story {
         let mut story = if acts.is_empty() {
             Story::blank()
         } else {
-            Story { format: FORMAT, title: String::new(), acts, reviews: Vec::new(), branches: Vec::new(), lock: None }
+            Story {
+                format: FORMAT,
+                title: String::new(),
+                acts,
+                reviews: Vec::new(),
+                branches: Vec::new(),
+                lock: None,
+                mirrors: Vec::new(),
+            }
         };
         story.title = if title.is_empty() { "Sans titre".into() } else { title };
         story

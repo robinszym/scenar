@@ -173,6 +173,8 @@ pub struct State {
     pub tab: RwSignal<Tab>,
     /// The version open in place of the draft, read only; `None`: the draft.
     pub open_version: RwSignal<Option<u32>>,
+    /// The scenes shown as a circle in place of the script.
+    pub circle: RwSignal<bool>,
     /// Whether the drawers are out: the menu on the left, the panel on the
     /// right. They open over the page, which never moves.
     pub menu: RwSignal<bool>,
@@ -303,6 +305,7 @@ impl State {
             popup: RwSignal::new(None),
             tab: RwSignal::new(Tab::Elements),
             open_version: RwSignal::new(None),
+            circle: RwSignal::new(false),
             menu: RwSignal::new(false),
             panel: RwSignal::new(false),
             drafting: RwSignal::new(None),

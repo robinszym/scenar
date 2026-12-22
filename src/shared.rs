@@ -221,11 +221,13 @@ impl Shared {
             .collect();
         branches.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
         let acts = build(&below, None, 0);
-        let lock = match self.meta.get(&txn, "lock") {
-            Some(Out::Any(yrs::Any::String(s))) => serde_json::from_str(&s).ok(),
+        let meta = |key| match self.meta.get(&txn, key) {
+            Some(Out::Any(yrs::Any::String(s))) => Some(s.to_string()),
             _ => None,
         };
-        Story { format: FORMAT, title: self.title.get_string(&txn), acts, reviews, branches, lock }
+        let lock = meta("lock").and_then(|s| serde_json::from_str(&s).ok());
+        let mirrors = meta("mirrors").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        Story { format: FORMAT, title: self.title.get_string(&txn), acts, reviews, branches, lock, mirrors }
     }
 
     /// Makes the document hold `story`, by the fewest changes: blocks gone
@@ -368,14 +370,18 @@ impl Shared {
             }
         }
         let lock = story.lock.as_ref().map(|l| serde_json::to_string(l).expect("a lock serializes"));
-        let was = match self.meta.get(&txn, "lock") {
-            Some(Out::Any(yrs::Any::String(s))) => Some(s.to_string()),
-            _ => None,
-        };
-        match (was == lock, lock) {
-            (true, _) => {}
-            (false, Some(lock)) => _ = self.meta.insert(&mut txn, "lock", lock),
-            (false, None) => _ = self.meta.remove(&mut txn, "lock"),
+        let mirrors =
+            (!story.mirrors.is_empty()).then(|| serde_json::to_string(&story.mirrors).expect("pairs serialize"));
+        for (key, now) in [("lock", lock), ("mirrors", mirrors)] {
+            let was = match self.meta.get(&txn, key) {
+                Some(Out::Any(yrs::Any::String(s))) => Some(s.to_string()),
+                _ => None,
+            };
+            match (was == now, now) {
+                (true, _) => {}
+                (false, Some(v)) => _ = self.meta.insert(&mut txn, key, v),
+                (false, None) => _ = self.meta.remove(&mut txn, key),
+            }
         }
         let gone: Vec<String> = self
             .branches
@@ -632,12 +638,14 @@ mod tests {
         let v = story.add_variant(scene).unwrap();
         story.branches.push(Branch { id: 9, name: "Fin sombre".into(), picks: vec![v] });
         story.lock = Some(crate::model::Lock { version: 2, pages: vec![(v, 3)] });
+        story.mirrors = vec![(scene, v)];
         let (a, b) = pair(&story);
         assert_eq!(a.read(), story);
         assert_eq!(b.read(), story);
         story.show_variant(scene);
         story.branches.clear();
         story.lock = None;
+        story.mirrors.clear();
         a.write(&story);
         assert_eq!(a.read(), story);
     }

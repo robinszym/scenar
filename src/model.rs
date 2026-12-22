@@ -122,6 +122,9 @@ pub struct Story {
     /// The pages as they were numbered once locked, if they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock: Option<Lock>,
+    /// Scenes set to answer each other, by hand, as on a Storyclock.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mirrors: Vec<(u64, u64)>,
 }
 
 /// Locked pages, as a production numbers them: each keeps its number, what
@@ -220,6 +223,7 @@ impl Story {
             reviews: Vec::new(),
             branches: Vec::new(),
             lock: None,
+            mirrors: Vec::new(),
         };
         story.add(None, None);
         story
@@ -628,6 +632,7 @@ mod tests {
             reviews: vec![],
             branches: vec![],
             lock: None,
+            mirrors: Vec::new(),
         }
     }
 

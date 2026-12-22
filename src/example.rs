@@ -75,6 +75,7 @@ pub fn kerlaz() -> Story {
         reviews: Vec::new(),
         branches: Vec::new(),
         lock: None,
+        mirrors: Vec::new(),
     }
 }
 

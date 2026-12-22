@@ -7,6 +7,7 @@
 //! and the panel opening over it; from a desktop on, the timeline beside
 //! it; on an ultra-wide screen, the script in pages and the panel too.
 
+mod circle;
 mod comments;
 mod field;
 mod footer;
@@ -81,6 +82,8 @@ pub fn App() -> impl IntoView {
                 <span class="logo">"Scenar"</span>
                 <span class="end">
                     {timeline::who(st)}
+                    <button class="btn" class:on=st.circle title="Les scènes en cercle, et ce qui les relie"
+                        on:click=move |_| st.circle.update(|c| *c = !*c)>"Cercle"</button>
                     <button class="btn" title="Les actes et les scènes" on:click=move |ev| st.toggle_popup(Popup::Timeline, &ev)>
                         "Plan"
                     </button>
