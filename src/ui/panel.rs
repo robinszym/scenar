@@ -22,13 +22,14 @@ pub fn Panel() -> impl IntoView {
     let tabs = move || {
         let group = st.tab.get().group();
         let tabs = group
-            .tabs()
-            .iter()
-            .map(|&tab| {
+            .shown(st.reader)
+            .into_iter()
+            .map(|tab| {
                 view! {
                     <button class="tab" class:on=move || st.tab.get() == tab on:click=move |_| st.tab.set(tab)>
                         {tab.name()}
                         {(tab == Tab::History).then(|| super::versions::badge(st))}
+                        {(tab == Tab::Reviews).then(|| super::comments::badge(st))}
                     </button>
                 }
             })

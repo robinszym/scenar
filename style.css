@@ -414,3 +414,12 @@ kbd { font: inherit; font-size: 0.85em; color: var(--mute); text-transform: none
 .circle-side .btn { margin-top: 8px; font-size: 0.85em; white-space: normal; }
 .circle-side .linking { color: var(--acc); }
 @media (max-width: 900px) { .circle-view { grid-template-columns: 1fr; } }
+
+/* A reader's bar, above the page: what is read and how to comment it. */
+.review-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3em 1.2em; padding: 0.55em 1em; border-bottom: 1px solid var(--line); font-size: 13px; }
+.review-bar label { margin-left: auto; }
+input.who { font: inherit; border: none; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); width: 10em; padding: 0 0.2em; }
+input.who:focus { outline: none; border-bottom-color: var(--acc); }
+/* The comment button, just above the beat one is in, on its right. */
+.comment-here { display: none; position: absolute; right: 0; bottom: calc(100% + 0.15em); white-space: nowrap; font: inherit; font-size: 12px; color: var(--acc); background: var(--paper); border: 1px solid var(--acc); padding: 0.1em 0.5em; cursor: pointer; z-index: 2; }
+.grow:focus-within .comment-here { display: block; }

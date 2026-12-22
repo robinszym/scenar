@@ -61,6 +61,12 @@ impl Tab {
         }
     }
 
+    /// What a reader of a review link may open: reading and commenting,
+    /// never writing, versions or files but the export.
+    pub fn for_reader(self) -> bool {
+        matches!(self, Tab::Elements | Tab::Cast | Tab::Length | Tab::Reviews | Tab::Export)
+    }
+
     pub fn group(self) -> Group {
         Group::ALL.into_iter().find(|g| g.tabs().contains(&self)).unwrap_or(Group::Write)
     }
@@ -85,6 +91,11 @@ impl Group {
             Group::Versions => "Versions",
             Group::File => "Fichier",
         }
+    }
+
+    /// The tabs of the group someone may open: all, or a reader's.
+    pub fn shown(self, reader: bool) -> Vec<Tab> {
+        self.tabs().iter().copied().filter(|t| !reader || t.for_reader()).collect()
     }
 
     pub fn tabs(self) -> &'static [Tab] {
@@ -294,11 +305,12 @@ impl State {
             focus,
             speaker: RwSignal::new(None),
             popup: RwSignal::new(None),
-            tab: RwSignal::new(Tab::Elements),
+            // A reader lands on the comments, the panel out: that is what they came for.
+            tab: RwSignal::new(if reader { Tab::Reviews } else { Tab::Elements }),
             open_version: RwSignal::new(None),
             circle: RwSignal::new(false),
             menu: RwSignal::new(storage::shown("menu")),
-            panel: RwSignal::new(storage::shown("panel")),
+            panel: RwSignal::new(reader || storage::shown("panel")),
             drafting: RwSignal::new(None),
             active: RwSignal::new(None),
             dark,

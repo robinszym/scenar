@@ -42,6 +42,7 @@ pub fn Script() -> impl IntoView {
     view! {
         <main class="script">
             {super::versions::tab_bar(st)}
+            {comments::bar(st)}
             {move || st.open_version.get().map(|n| view! { <super::versions::Opened n=n/> })}
             {move || (st.circle.get() && st.open_version.get().is_none()).then(|| view! { <super::circle::Circle/> })}
             <div
@@ -268,6 +269,11 @@ fn Beat(id: u64) -> impl IntoView {
                 <div class="mirror" aria-hidden="true">{move || marked(&text.get(), &marks())}</div>
                 {field::area(st, id)}
                 <div class="mirror carets" aria-hidden="true">{move || carets(&text.get(), &cursors.get())}</div>
+                // As in Google Docs: in the margin of the beat one is in, the way
+                // to comment what is selected; the press keeps the selection.
+                <button class="comment-here" title="Commenter le passage sélectionné, ou tout le beat"
+                    on:mousedown=|ev| ev.prevent_default()
+                    on:click=move |ev| { ev.stop_propagation(); comments::start(st); }>"+ Commenter"</button>
                 {super::versions::bar(st, id, changed)}
                 {super::versions::what_changed(st, id, changed)}
             </div>

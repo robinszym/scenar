@@ -141,7 +141,7 @@ fn draft(st: State) -> impl IntoView {
         };
         Some(view! {
             <div class="comment draft on" on:click=|ev| ev.stop_propagation()>
-                <div class="comment-head"><b>{author()}</b></div>
+                <div class="comment-head">{name_field()}</div>
                 <q>{quote}</q>
                 {compose("Commentaire…", "Commenter", send, move || st.drafting.set(None))}
             </div>
@@ -192,6 +192,9 @@ pub fn Card(id: u64, #[prop(optional)] jump: bool) -> impl IntoView {
     move || {
         let (Some(head), quote, replies) = thread.get() else { return None };
         let done = head.done;
+        // A reader resolves nothing and deletes only what they wrote.
+        let resolves = !st.reader;
+        let deletes = !st.reader || head.author == author();
         let replies = replies
             .into_iter()
             .map(|r| {
@@ -208,10 +211,12 @@ pub fn Card(id: u64, #[prop(optional)] jump: bool) -> impl IntoView {
                 <div class="comment-head">
                     <b>{head.author}</b>
                     <span class="mute">{when(head.at)}</span>
-                    <button class="at" title=if done { "Rouvrir" } else { "Résoudre" } on:click=resolve>
-                        {if done { "↺" } else { "✓" }}
-                    </button>
-                    <button class="at" title="Supprimer" on:click=remove>"×"</button>
+                    {resolves.then(|| view! {
+                        <button class="at" title=if done { "Rouvrir" } else { "Résoudre" } on:click=resolve>
+                            {if done { "↺" } else { "✓" }}
+                        </button>
+                    })}
+                    {deletes.then(|| view! { <button class="at" title="Supprimer" on:click=remove>"×"</button> })}
                 </div>
                 {(!quote.is_empty()).then(|| view! { <q>{quote}</q> })}
                 <p>{head.text}</p>
@@ -250,7 +255,7 @@ pub fn Comments() -> impl IntoView {
     let tool = super::tools::comment_shortcut();
     view! {
         <p class="mute">
-            "Sélectionne un passage dans un beat, puis "<kbd>{tool}</kbd>" ou « Commenter »."
+            "Sélectionne un passage, puis « + Commenter » dans la marge, ou "<kbd>{tool}</kbd>"."
         </p>
         <div class="comment-tabs">
             <button class="at" class:sel=move || !resolved.get() on:click=move |_| resolved.set(false)>
@@ -318,4 +323,58 @@ fn feedback(st: State) -> impl IntoView {
             {heads}
         })
     }
+}
+
+/// The name comments are signed with, to type when there is none yet;
+/// otherwise the name, a click away from changing it.
+fn name_field() -> impl IntoView {
+    let name = RwSignal::new(storage::name());
+    view! {
+        <input class="who" placeholder="Ton nom" aria-label="Ton nom, qui signe tes commentaires"
+            prop:value=move || name.get()
+            on:click=|ev| ev.stop_propagation()
+            on:keydown=|ev| ev.stop_propagation()
+            on:change=move |ev| {
+                let n = event_target_value(&ev).trim().to_string();
+                name.set(n.clone());
+                link::set_name(n);
+            }/>
+    }
+}
+
+/// The open comments, a count beside Commentaires in the menu.
+pub fn badge(st: State) -> impl IntoView {
+    move || {
+        let n = st.story.with(|s| s.reviews.iter().filter(|r| r.reply_to.is_none() && !r.done).count());
+        (n > 0).then(|| view! { <span class="badge">{n}</span> })
+    }
+}
+
+/// How many comments and replies the one here wrote, by their name.
+pub fn mine(st: State) -> usize {
+    let me = author();
+    st.story.with(|s| s.reviews.iter().filter(|r| r.author == me).count())
+}
+
+/// On a review link, above the page: what is read, who comments, and how.
+pub fn bar(st: State) -> impl IntoView {
+    st.reader.then(|| {
+        let what = move || match st.reading.get() {
+            Some(v) => format!(
+                "Relecture de la v{}{} · {}",
+                v.n,
+                if v.name.is_empty() { String::new() } else { format!(" « {} »", v.name) },
+                when(v.at)
+            ),
+            None => "Relecture".to_string(),
+        };
+        let tool = super::tools::comment_shortcut();
+        view! {
+            <div class="review-bar">
+                <b>{what}</b>
+                <span class="mute">"Sélectionne un passage, puis « + Commenter » ou "<kbd>{tool}</kbd>". Tout est enregistré au fil de l'eau."</span>
+                <label class="mute">"Signé "{name_field()}</label>
+            </div>
+        }
+    })
 }

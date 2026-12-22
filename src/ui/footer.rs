@@ -10,6 +10,21 @@ pub fn Footer() -> impl IntoView {
     let st = expect_context::<State>();
     let count = move || st.analysis.with(|a| a.elements.len());
     let warnings = move || st.analysis.with(|a| a.warnings.len());
+    if st.reader {
+        // A reader counts what they said, not the elements.
+        let mine = move || super::comments::mine(st);
+        return view! {
+            <footer class="footer">
+                <button class="btn" title="Tes commentaires" on:click=move |_| st.show_tab(Tab::Reviews)>
+                    {move || match mine() {
+                        0 => "Aucun commentaire de toi encore".to_string(),
+                        n => format!("{n} commentaire{} de toi · enregistré{}", plural(n), plural(n)),
+                    }}
+                </button>
+            </footer>
+        }
+        .into_any();
+    }
     view! {
         <footer class="footer">
             <button class="btn" title="Ce qui revient dans le scénario" on:click=move |_| st.show_tab(Tab::Elements)>
@@ -33,6 +48,7 @@ pub fn Footer() -> impl IntoView {
             }}
         </footer>
     }
+    .into_any()
 }
 
 fn plural(n: usize) -> &'static str {

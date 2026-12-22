@@ -96,23 +96,26 @@ pub fn App() -> impl IntoView {
                 // The tabs by moment of the work: a group's name opens its first tab.
                 {Group::ALL
                     .into_iter()
+                    .filter(|g| !g.shown(st.reader).is_empty())
                     .map(|group| {
+                        let first = group.shown(st.reader)[0];
                         let tabs = group
-                            .tabs()
-                            .iter()
-                            .map(|&tab| {
+                            .shown(st.reader)
+                            .into_iter()
+                            .map(|tab| {
                                 view! {
                                     <button class="row link" class:sel=move || st.tab.get() == tab && st.panel.get()
                                         on:click=move |_| st.show_tab(tab)>
                                         <span class="label">{tab.name()}</span>
                                         {(tab == Tab::History).then(|| versions::badge(st))}
+                                        {(tab == Tab::Reviews).then(|| comments::badge(st))}
                                     </button>
                                 }
                             })
                             .collect_view();
                         view! {
                             <section class="side-group">
-                                <button class="heading" on:click=move |_| st.show_tab(group.tabs()[0])>{group.name()}</button>
+                                <button class="heading" on:click=move |_| st.show_tab(first)>{group.name()}</button>
                                 <div class="side-tabs">{tabs}</div>
                             </section>
                         }
