@@ -179,6 +179,46 @@ pub fn origin() -> String {
 }
 
 /// Opens another page of the site.
+fn fields() -> Option<web_sys::NodeList> {
+    window().document()?.query_selector_all("input, textarea").ok()
+}
+
+/// Where one is typing: which field of the page, and the selection in it.
+pub fn caret() -> Option<(u32, u32, u32)> {
+    let el = window().document()?.active_element()?;
+    let fields = fields()?;
+    let at = (0..fields.length()).find(|&i| fields.item(i).is_some_and(|n| n.is_same_node(Some(&el))))?;
+    let (from, to) = match el.dyn_ref::<web_sys::HtmlTextAreaElement>() {
+        Some(el) => (el.selection_start(), el.selection_end()),
+        None => {
+            let el = el.dyn_ref::<web_sys::HtmlInputElement>()?;
+            (el.selection_start(), el.selection_end())
+        }
+    };
+    Some((at, from.ok()??, to.ok()??))
+}
+
+/// Puts the caret back where [caret] found it.
+pub fn put_caret(caret: Option<(u32, u32, u32)>) {
+    let Some((at, from, to)) = caret else { return };
+    let Some(field) = fields().and_then(|f| f.item(at)) else { return };
+    if let Some(el) = field.dyn_ref::<web_sys::HtmlElement>() {
+        _ = el.focus();
+    }
+    if let Some(el) = field.dyn_ref::<web_sys::HtmlTextAreaElement>() {
+        _ = el.set_selection_range(from, to);
+    } else if let Some(el) = field.dyn_ref::<web_sys::HtmlInputElement>() {
+        _ = el.set_selection_range(from, to);
+    }
+}
+
+/// Gives the page the address `path` without loading it again.
+pub fn move_to(path: &str) {
+    if let Ok(history) = window().history() {
+        _ = history.replace_state_with_url(&JsValue::NULL, "", Some(path));
+    }
+}
+
 pub fn go(path: &str) {
     let _ = window().location().assign(path);
 }

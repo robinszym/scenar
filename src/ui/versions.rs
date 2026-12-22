@@ -36,7 +36,7 @@ pub fn History() -> impl IntoView {
         return view! { <p class="hint">"Les versions sont à qui écrit le scénario."</p> }.into_any();
     }
     if st.link.is_none() {
-        return view! { <p class="hint">"Sauve le scénario (Fichier › Ouvrir) pour en garder des versions."</p> }
+        return view! { <p class="hint">"Écris d'abord quelque chose : tu pourras en garder des versions."</p> }
             .into_any();
     }
     let name = RwSignal::new(String::new());

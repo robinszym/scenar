@@ -47,15 +47,26 @@ fn more(st: State, id: u64) -> impl IntoView {
     }
 }
 
+/// The page, built again from its address when the draft gets its link:
+/// loading it again would lose what is typed meanwhile.
 #[component]
 pub fn App() -> impl IntoView {
-    let st = State::new();
+    let reopen = RwSignal::new(None::<Tab>);
+    move || {
+        reopen.track();
+        view! { <Page reopen/> }
+    }
+}
+
+#[component]
+fn Page(reopen: RwSignal<Option<Tab>>) -> impl IntoView {
+    let st = State::new(reopen);
     provide_context(st);
     let typing = typing::Typing::new();
     provide_context(typing);
     Effect::new(move |_| storage::set_shown("menu", st.menu.get()));
     Effect::new(move |_| storage::set_shown("panel", st.panel.get()));
-    let _escape = window_event_listener(leptos::ev::keydown, move |ev| {
+    let keys = window_event_listener(leptos::ev::keydown, move |ev| {
         if ev.key() == "Escape" {
             // The nearest first: a popup, then the panel, then the menu.
             if st.popup.with_untracked(Option::is_some) {
@@ -68,6 +79,7 @@ pub fn App() -> impl IntoView {
         }
         tools::on_key(st, typing, &ev);
     });
+    on_cleanup(move || keys.remove());
     let picker = NodeRef::<leptos::html::Input>::new();
     provide_context(Picker(picker));
     let import = move |_| {
@@ -215,7 +227,7 @@ fn share(st: State) -> AnyView {
     if st.link.is_none() {
         return view! {
             <section>
-                <p class="hint">"Pour partager, sauve d'abord le scénario : il aura son lien."</p>
+                <p class="hint">"Écris d'abord quelque chose : le scénario aura son lien."</p>
                 {timeline::kept(st)}
             </section>
         }

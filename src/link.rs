@@ -37,6 +37,8 @@ pub enum Sync {
     TooLarge,
     /// No story has this link.
     Missing,
+    /// The sign-in ran out before the draft was on the server.
+    SignedOut,
 }
 
 /// Someone else on the link.
@@ -152,7 +154,7 @@ pub async fn create(update: Vec<u8>) -> Result<String, String> {
     match response.status() {
         201 => Ok(text),
         401 => Err(SIGN_IN.into()),
-        413 => Err("le scénario dépasse 2 Mo".into()),
+        413 => Err(TOO_BIG.into()),
         429 => Err("trop de liens créés depuis cette adresse cette heure-ci ; réessaie plus tard".into()),
         s => Err(format!("le serveur a refusé ({s})")),
     }
@@ -184,6 +186,18 @@ async fn versions_at(base: &str) -> Vec<Version> {
     let Ok(request) = web_sys::Request::new_with_str(&format!("{base}/versions")) else { return vec![] };
     let Some(response) = fetch(&request).await.filter(|r| r.status() == 200) else { return vec![] };
     serde_json::from_str(&text(&response).await).unwrap_or_default()
+}
+
+/// Sends the whole story `id` over HTTP, for when the socket is down;
+/// whether the server took it.
+pub async fn push(id: &str, update: Vec<u8>) -> bool {
+    let init = web_sys::RequestInit::new();
+    init.set_method("POST");
+    init.set_body(&js_sys::Uint8Array::from(&update[..]));
+    let Ok(request) = web_sys::Request::new_with_str_and_init(&format!("/api/stories/{id}/doc"), &init) else {
+        return false;
+    };
+    fetch(&request).await.is_some_and(|r| r.status() == 204)
 }
 
 /// Keeps the story `id` as it stands, under `name`; answers its number.
@@ -236,6 +250,9 @@ pub async fn claim(id: &str) -> bool {
 
 /// What `create` answers when the server wants a sign-in first.
 pub const SIGN_IN: &str = "connecte-toi pour créer un scénario";
+
+/// What `create` answers when the story is over the size limit.
+pub const TOO_BIG: &str = "le scénario dépasse 2 Mo";
 
 /// Who signed in: `None` if the server has no accounts, `Some(None)` if
 /// nobody signed in here.
@@ -306,9 +323,27 @@ pub fn open(st: State, id: &'static str) {
     _ = document.add_event_listener_with_callback_and_bool("focusout", left.as_ref().unchecked_ref(), true);
     follow.forget();
     left.forget();
+    // The browser knows of a lost network long before the socket does.
+    _ = window_event_listener(leptos::ev::offline, move |_| {
+        if let Some(socket) = with(|s| s.socket.take()).flatten() {
+            _ = socket.close();
+            st.sync.set(Sync::Offline);
+        }
+    });
+    _ = window_event_listener(leptos::ev::online, move |_| {
+        with(|s| s.backoff = 1);
+        connect(st);
+    });
+    // Leaving within the second a copy waits for: take it now.
+    if !st.reader {
+        _ = window_event_listener(leptos::ev::pagehide, move |_| keep(st));
+    }
 }
 
 fn connect(st: State) {
+    if matches!(st.sync.get_untracked(), Sync::TooLarge | Sync::Missing) || with(|s| s.socket.is_some()) == Some(true) {
+        return;
+    }
     let Some(id) = with(|s| s.id) else { return };
     let url = format!("{}{}/live", storage::origin().replacen("http", "ws", 1), api(st, id));
     let Ok(socket) = web_sys::WebSocket::new(&url) else {
@@ -329,7 +364,12 @@ fn connect(st: State) {
             receive(st, &js_sys::Uint8Array::new(&buffer).to_vec());
         }
     });
+    let this = socket.clone();
     let closed = Closure::<dyn Fn()>::new(move || {
+        // One let go of already: another may have taken its place.
+        if with(|s| s.socket.as_ref() == Some(&this)) != Some(true) {
+            return;
+        }
         with(|s| s.socket = None);
         if !matches!(st.sync.get_untracked(), Sync::TooLarge | Sync::Missing) {
             st.sync.set(Sync::Offline);

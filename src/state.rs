@@ -137,6 +137,10 @@ impl Anchor {
 
 #[derive(Clone, Copy)]
 pub struct State {
+    /// Set to have the page opened again from its address, on this tab.
+    reopen: RwSignal<Option<Tab>>,
+    /// Whether the draft is on its way to the server, or a version being kept.
+    saving: RwSignal<bool>,
     /// The story as the document holds it: every change goes to the
     /// document, and the story is read back from it.
     pub story: RwSignal<Story>,
@@ -215,7 +219,7 @@ pub struct State {
 }
 
 impl State {
-    pub fn new() -> State {
+    pub fn new(reopen: RwSignal<Option<Tab>>) -> State {
         let path = storage::path();
         let reader = link::review_in(&path).is_some();
         let link: Option<&'static str> =
@@ -289,6 +293,8 @@ impl State {
         let shared = StoredValue::new_local(shared);
         Effect::new(move |_| storage::set_dark(dark.get()));
         let st = State {
+            reopen,
+            saving: RwSignal::new(false),
             story,
             shared,
             link,
@@ -301,7 +307,7 @@ impl State {
             versions,
             against,
             changes,
-            sync: RwSignal::new(if link.is_some() { Sync::Connecting } else { Sync::Offline }),
+            sync: RwSignal::new(Sync::Connecting),
             peers: RwSignal::new(Vec::new()),
             selected,
             script: NodeRef::new(),
@@ -310,7 +316,7 @@ impl State {
             speaker: RwSignal::new(None),
             popup: RwSignal::new(None),
             // A reader lands on the comments, the panel out: that is what they came for.
-            tab: RwSignal::new(if reader { Tab::Reviews } else { Tab::Elements }),
+            tab: RwSignal::new(reopen.get_untracked().unwrap_or(if reader { Tab::Reviews } else { Tab::Elements })),
             open_version: RwSignal::new(None),
             circle: RwSignal::new(false),
             menu: RwSignal::new(storage::shown("menu")),
@@ -349,24 +355,23 @@ impl State {
                     }
                 });
                 // A story is always on the server, to be written from anywhere:
-                // once there is something written, it gets its link.
-                let publishing = StoredValue::new(false);
+                // once something is written and typing pauses, it gets its link.
+                let pending = StoredValue::new(None::<leptos::leptos_dom::helpers::TimeoutHandle>);
                 Effect::new(move |_| {
                     // `None` while asking who signed in; then `Some(None)` is signed out,
                     // who sees the example and keeps nothing.
                     let Some(me) = st.me.get() else { return };
-                    if me == Some(None) || st.example.get() || publishing.get_value() {
+                    if let Some(h) = pending.get_value() {
+                        h.clear();
+                    }
+                    if me == Some(None) || st.example.get() || !st.written() {
                         return;
                     }
-                    let written = story.with(|s| {
-                        s.live().iter().any(|n| s.find(n.id).is_some_and(|n| !n.text.trim().is_empty()))
-                            && scenar::fountain::to_fountain(s)
-                                != scenar::fountain::to_fountain(&scenar::example::kerlaz())
-                    });
-                    if written {
-                        publishing.set_value(true);
-                        st.publish();
-                    }
+                    let h = leptos::leptos_dom::helpers::set_timeout_with_handle(
+                        move || st.publish(),
+                        std::time::Duration::from_secs(1),
+                    );
+                    pending.set_value(h.ok());
                 })
             }
             Some(id) => {
@@ -439,38 +444,63 @@ impl State {
     /// latest.
     pub fn load_versions(&self, latest: bool) {
         let (Some(id), st) = (self.link, *self) else { return };
-        leptos::task::spawn_local(async move {
-            let list = if st.reader { link::review_versions(id).await } else { link::versions(id).await };
-            let last = list.last().cloned();
-            st.versions.set(list);
-            if latest && let Some(v) = last {
-                st.compare(v);
-            }
-        });
+        leptos::task::spawn_local(async move { st.fetch_versions(id, latest).await });
+    }
+
+    async fn fetch_versions(&self, id: &str, latest: bool) {
+        let list = if self.reader { link::review_versions(id).await } else { link::versions(id).await };
+        let last = list.last().cloned();
+        self.versions.set(list);
+        if latest && let Some(v) = last {
+            self.set_against(id, v).await;
+        }
     }
 
     /// Sets the script against the version `v`.
     pub fn compare(&self, v: Version) {
         let (Some(id), st) = (self.link, *self) else { return };
-        leptos::task::spawn_local(async move {
-            let then = if st.reader { link::review_version(id, v.n).await } else { link::version(id, v.n).await };
-            if let Some(then) = then {
-                st.against.set(Some((v, then)));
-            }
-        });
+        leptos::task::spawn_local(async move { st.set_against(id, v).await });
+    }
+
+    async fn set_against(&self, id: &str, v: Version) {
+        let then = if self.reader { link::review_version(id, v.n).await } else { link::version(id, v.n).await };
+        if let Some(then) = then {
+            self.against.set(Some((v, then)));
+        }
     }
 
     /// Keeps the story as it stands as a new version, which the script is
     /// then set against.
     pub fn save_version(&self, name: String) {
         let (Some(id), st) = (self.link, *self) else { return };
+        if st.saving.get_untracked()
+            || (st.against.with_untracked(Option::is_some)
+                && st.changes.with_untracked(|c| c.count()) == 0
+                && !storage::confirm(
+                    "Aucun beat n'a changé depuis la version à laquelle tu compares. En créer une quand même ?",
+                ))
+        {
+            return;
+        }
+        st.saving.set(true);
         leptos::task::spawn_local(async move {
-            if link::save_version(id, &name).await.is_some() {
-                st.load_versions(true);
-            } else {
-                storage::alert("La version n'a pas pu être gardée (pas de réseau, ou déjà 100 versions).");
+            if st.keep_version(id, &name).await.is_some() {
+                st.fetch_versions(id, true).await;
             }
+            st.saving.set(false);
         });
+    }
+
+    /// Keeps a version of all that is written here, what the server lacks
+    /// first; says so if it cannot.
+    async fn keep_version(&self, id: &str, name: &str) -> Option<u32> {
+        let whole =
+            self.sync.get_untracked() == Sync::Online || link::push(id, self.shared.with_value(Shared::encode)).await;
+        let n = if whole { link::save_version(id, name).await } else { None };
+        if n.is_none() {
+            storage::alert("La version n'a pas pu être gardée (pas de réseau, ou déjà 100 versions).");
+        }
+        n
     }
 
     /// Locks the pages as they are numbered now, keeping a version to mark
@@ -478,10 +508,7 @@ impl State {
     pub fn lock_pages(&self) {
         let (Some(id), st) = (self.link, *self) else { return };
         leptos::task::spawn_local(async move {
-            let Some(version) = link::save_version(id, "Pages verrouillées").await else {
-                storage::alert("La version n'a pas pu être gardée (pas de réseau, ou déjà 100 versions).");
-                return;
-            };
+            let Some(version) = st.keep_version(id, "Pages verrouillées").await else { return };
             let pages = st.pages.get_untracked().into_iter().filter_map(|(b, n)| Some((b, n.parse().ok()?))).collect();
             st.edit(|s| s.lock = Some(scenar::model::Lock { version, pages }));
             st.load_versions(true);
@@ -556,9 +583,26 @@ impl State {
         link::refresh(*self);
     }
 
-    /// Keeps the draft on the server under a new link, then opens it; the
-    /// draft starts over blank.
-    pub fn publish(&self) {
+    /// Whether the draft holds something of its own to keep: more than a
+    /// blank story, other than the example.
+    pub fn written(&self) -> bool {
+        self.story.with(|s| {
+            (s.title != Story::blank().title
+                || s.live().iter().any(|n| s.find(n.id).is_some_and(|n| !n.text.trim().is_empty())))
+                && scenar::fountain::to_fountain(s) != scenar::fountain::to_fountain(&scenar::example::kerlaz())
+        })
+    }
+
+    /// Keeps the draft on the server under a new link, then moves the page
+    /// there, the caret where it was; the draft starts over blank. It stays
+    /// in this browser until the server has it, and is tried again.
+    fn publish(&self) {
+        // `None` once the page moved on, a try still waiting.
+        if self.saving.try_get_untracked() != Some(false) {
+            return;
+        }
+        self.saving.set(true);
+        self.sync.set(Sync::Connecting);
         let st = *self;
         let update = self.shared.with_value(Shared::encode);
         let title = self.story.with_untracked(|s| s.title.clone());
@@ -570,11 +614,22 @@ impl State {
                     storage::keep_copy(&id, &st.shared.with_value(Shared::encode));
                     storage::remember(&id, &title);
                     storage::save(&Story::blank());
-                    storage::go(&format!("/{id}"));
+                    storage::move_to(&format!("/{id}"));
+                    let caret = storage::caret();
+                    st.reopen.set(Some(st.tab.get_untracked()));
+                    set_timeout(move || storage::put_caret(caret), std::time::Duration::ZERO);
                 }
-                // The draft stays in this browser, so it is still here after.
-                Err(e) if e == link::SIGN_IN => storage::go(&link::sign_in_url()),
-                Err(e) => storage::alert(&format!("Le lien n'a pas pu être créé : {e}.")),
+                Err(e) => {
+                    st.saving.set(false);
+                    match e.as_str() {
+                        link::SIGN_IN => st.sync.set(Sync::SignedOut),
+                        link::TOO_BIG => st.sync.set(Sync::TooLarge),
+                        _ => {
+                            st.sync.set(Sync::Offline);
+                            set_timeout(move || st.publish(), std::time::Duration::from_secs(15));
+                        }
+                    }
+                }
             }
         });
     }
