@@ -81,7 +81,16 @@ pub struct Node {
     /// A variant not shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// For a scene, what happens in it, in a line.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    /// For a scene, its colour in the plan, one of [`COLORS`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub color: String,
 }
+
+/// The colours a scene can take, as CSS names them.
+pub const COLORS: [&str; 5] = ["#c94f4f", "#d9a03f", "#3f9a5a", "#4a7fc1", "#8e63b0"];
 
 impl Node {
     /// A new block of `level`, and below it one new block of each lower
@@ -104,16 +113,27 @@ impl Node {
         !self.archived && !self.hidden
     }
 
-    /// A copy of it and of all below it, under new ids.
+    /// A copy of it and of all below it, under new ids; the variants below
+    /// it are variants of the copies.
     fn copy(&self) -> Node {
-        Node { id: fastrand::u64(1..1 << 53), children: self.children.iter().map(Node::copy).collect(), ..self.clone() }
+        let mut children: Vec<Node> = self.children.iter().map(Node::copy).collect();
+        let new: HashMap<u64, u64> = self.children.iter().map(|c| c.id).zip(children.iter().map(|c| c.id)).collect();
+        for c in &mut children {
+            c.of = c.of.and_then(|first| new.get(&first).copied());
+        }
+        Node { id: fastrand::u64(1..1 << 53), children, ..self.clone() }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Story {
     pub format: u32,
     pub title: String,
+    /// Who wrote it and how to reach them, for the title page.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub contact: String,
     pub acts: Vec<Node>,
     /// The readers' notes, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -132,13 +152,47 @@ pub struct Story {
 /// Locked pages, as a production numbers them: each keeps its number, what
 /// grows past it goes on A pages (`12A`), and what shrinks away leaves its
 /// number on the page before (`12-13`).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Lock {
     /// The version kept when the pages were locked: revisions are marked
     /// against it.
     pub version: u32,
     /// The block opening each page after the first, with its number.
     pub pages: Vec<(u64, u32)>,
+    /// Each scene then there, by its first variant, with its number.
+    #[serde(default)]
+    pub scenes: Vec<(u64, String)>,
+    /// How many revisions were handed out since: the one being written has
+    /// the colour [`Lock::revision`] says.
+    #[serde(default)]
+    pub round: usize,
+}
+
+/// The revisions in the order productions hand them out: the name of each
+/// one's paper and its colour, from 0 to 1.
+const REVISIONS: [(&str, [f32; 3]); 6] = [
+    ("bleue", [0.85, 0.92, 1.0]),
+    ("rose", [1.0, 0.88, 0.92]),
+    ("jaune", [1.0, 0.98, 0.8]),
+    ("verte", [0.86, 0.96, 0.86]),
+    ("dorée", [0.98, 0.9, 0.7]),
+    ("saumon", [1.0, 0.86, 0.78]),
+];
+
+impl Lock {
+    /// The revision being written, `ahead` revisions from now.
+    pub fn revision(&self, ahead: usize) -> (&'static str, [f32; 3]) {
+        REVISIONS[(self.round + ahead) % REVISIONS.len()]
+    }
+}
+
+/// A scene's number once they are locked, and those of the scenes gone
+/// that came before it; `scene` is `None` for those that came last.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Numbered {
+    pub scene: Option<u64>,
+    pub number: String,
+    pub gone: Vec<String>,
 }
 
 /// A choice of variants across the story, under a name.
@@ -242,15 +296,7 @@ pub struct Live {
 impl Story {
     /// One act holding one scene holding one empty beat.
     pub fn blank() -> Story {
-        let mut story = Story {
-            format: FORMAT,
-            title: "Sans titre".into(),
-            acts: Vec::new(),
-            reviews: Vec::new(),
-            branches: Vec::new(),
-            lock: None,
-            mirrors: Vec::new(),
-        };
+        let mut story = Story { format: FORMAT, title: "Sans titre".into(), ..Story::default() };
         story.add(None, None);
         story
     }
@@ -319,7 +365,7 @@ impl Story {
         self.path(id).map(|p| self.at(&p))
     }
 
-    fn find_mut(&mut self, id: u64) -> Option<&mut Node> {
+    pub(crate) fn find_mut(&mut self, id: u64) -> Option<&mut Node> {
         let path = self.path(id)?;
         let (&last, parent) = path.split_last()?;
         Some(&mut self.list_mut(parent)[last])
@@ -514,7 +560,7 @@ impl Story {
     }
 
     /// Every block, in story order, whatever its state.
-    fn subtree_all(&self) -> impl Iterator<Item = &Node> {
+    pub(crate) fn subtree_all(&self) -> impl Iterator<Item = &Node> {
         fn walk<'a>(nodes: &'a [Node], out: &mut Vec<&'a Node>) {
             for n in nodes {
                 out.push(n);
@@ -528,7 +574,9 @@ impl Story {
 
     /// The variant shown in each scene that has some.
     pub fn picks(&self) -> Vec<u64> {
-        self.subtree_all()
+        self.acts
+            .iter()
+            .flat_map(|a| &a.children)
             .filter(|n| n.of.is_none() && self.variants(n.id).len() > 1)
             .filter_map(|n| self.variants(n.id).into_iter().find(|&v| self.find(v).is_some_and(|v| !v.hidden)))
             .collect()
@@ -563,6 +611,40 @@ impl Story {
         let name = self.find(v)?.name.clone();
         self.branches.push(Branch { id: fastrand::u64(1..1 << 53), name, picks: self.picks() });
         Some(v)
+    }
+
+    pub fn set_summary(&mut self, id: u64, summary: &str) {
+        if let Some(n) = self.find_mut(id) {
+            n.summary = summary.into();
+        }
+    }
+
+    /// Gives the scene `id` the colour after its own, or after the last, none.
+    pub fn next_color(&mut self, id: u64) {
+        if let Some(n) = self.find_mut(id) {
+            let next = COLORS.iter().position(|c| *c == n.color).map_or(0, |i| i + 1);
+            n.color = COLORS.get(next).copied().unwrap_or_default().into();
+        }
+    }
+
+    /// Has the speech that opens the beat `id` said at once with the one
+    /// before, or no longer.
+    pub fn toggle_dual(&mut self, id: u64) {
+        if let Some(text) = self.find(id).map(|n| n.text.clone()) {
+            self.rewrite(id, 0, text.len(), &crate::fountain::toggle_dual(&text));
+        }
+    }
+
+    /// Gives the element `key` these other names, in its first tag.
+    pub fn set_aliases(&mut self, key: &str, aliases: &[String]) {
+        let mut aliases = aliases;
+        for n in self.live() {
+            let Some(text) = self.find(n.id).map(|n| n.text.clone()) else { continue };
+            if let Some(with) = crate::engine::with_aliases(&text, key, aliases) {
+                self.rewrite(n.id, 0, text.len(), &with);
+                aliases = &[];
+            }
+        }
     }
 
     /// Shows the variant `id` in the place of the one shown.
@@ -620,7 +702,7 @@ impl Story {
 
     /// Puts `with` in the place of the bytes `from..to` of the beat `beat`,
     /// the comments on it keeping to their passages.
-    fn rewrite(&mut self, beat: u64, from: usize, to: usize, with: &str) {
+    pub(crate) fn rewrite(&mut self, beat: u64, from: usize, to: usize, with: &str) {
         let Some(node) = self.find_mut(beat) else { return };
         let mut text = node.text.clone();
         text.replace_range(from..to, with);
@@ -680,6 +762,70 @@ impl Story {
             }
         }
         found
+    }
+
+    /// The scenes there, each by its first variant, with the numbers to lock:
+    /// those they have, or their rank.
+    pub fn numbered(&self) -> Vec<(u64, String)> {
+        let has = self.scene_numbers();
+        let scenes = self.live().into_iter().filter(|n| n.level == Level::Scene).enumerate();
+        scenes
+            .map(|(i, n)| {
+                let number = has.iter().find(|s| s.scene == Some(n.id)).map(|s| s.number.clone());
+                (self.first_variant(n.id), number.unwrap_or_else(|| (i + 1).to_string()))
+            })
+            .collect()
+    }
+
+    fn first_variant(&self, id: u64) -> u64 {
+        self.find(id).and_then(|n| n.of).unwrap_or(id)
+    }
+
+    /// The numbers of the scenes, in reading order, once they are locked:
+    /// each keeps its own, one added takes the next letter after the scene
+    /// before it (`28A`).
+    pub fn scene_numbers(&self) -> Vec<Numbered> {
+        let locked = self.lock.as_ref().map_or(&[][..], |l| &l.scenes);
+        if locked.is_empty() {
+            return Vec::new();
+        }
+        let live: Vec<(u64, u64)> = self
+            .live()
+            .into_iter()
+            .filter(|n| n.level == Level::Scene)
+            .map(|n| (n.id, self.first_variant(n.id)))
+            .collect();
+        let there = |first: u64| live.iter().any(|l| l.1 == first);
+        let mut taken: HashSet<String> = locked.iter().map(|l| l.1.clone()).collect();
+        // The scenes gone, each waiting for the locked one that followed.
+        let mut before: HashMap<Option<u64>, Vec<String>> = HashMap::new();
+        for (i, (first, number)) in locked.iter().enumerate() {
+            if !there(*first) {
+                let next = locked[i..].iter().map(|l| l.0).find(|&f| there(f));
+                before.entry(next).or_default().push(number.clone());
+            }
+        }
+        let mut last = String::new();
+        let mut out: Vec<Numbered> = Vec::new();
+        for (id, first) in live {
+            let number = match locked.iter().find(|l| l.0 == first) {
+                Some((_, number)) => number.clone(),
+                None => {
+                    let base = last.trim_end_matches(|c: char| c.is_ascii_uppercase());
+                    let base = if base.is_empty() { "0" } else { base };
+                    // shortcut: past Z, a scene has its place and no letter; no script adds 26 at one place.
+                    let free = ('A'..='Z').map(|c| format!("{base}{c}")).find(|n| !taken.contains(n));
+                    free.unwrap_or_else(|| base.into())
+                }
+            };
+            taken.insert(number.clone());
+            last = number.clone();
+            out.push(Numbered { scene: Some(id), number, gone: before.remove(&Some(first)).unwrap_or_default() });
+        }
+        if let Some(gone) = before.remove(&None) {
+            out.push(Numbered { scene: None, number: String::new(), gone });
+        }
+        out
     }
 
     /// The archived blocks, as the bin lists them: each topmost one, not
@@ -745,10 +891,7 @@ mod tests {
             format: FORMAT,
             title: "t".into(),
             acts: vec![node(1, vec![node(2, vec![beat(3), beat(4)]), node(5, vec![beat(6)])]), node(7, vec![])],
-            reviews: vec![],
-            branches: vec![],
-            lock: None,
-            mirrors: Vec::new(),
+            ..Story::default()
         }
     }
 
@@ -933,5 +1076,20 @@ mod tests {
         s.find_mut(3).unwrap().text = "un deux trois quatre cinq six".into();
         assert_eq!(s.label(3), "un deux trois quatre cinq…");
         assert_eq!(s.label(2), "n2");
+    }
+
+    #[test]
+    fn another_way_to_say_a_line_is_no_choice_of_scenes_and_a_copied_scene_has_its_own() {
+        let mut s = Story::from_fountain("INT. A\n\nANNE\nOui.", true);
+        let (scene, beat) = (s.acts[0].children[0].id, s.acts[0].children[0].children[0].id);
+        let other = s.add_variant(beat).unwrap();
+        let beats = |s: &Story| s.live().iter().filter(|n| n.level == Level::Beat).map(|n| n.id).collect::<Vec<_>>();
+        assert_eq!(beats(&s), [other]);
+        assert!(s.picks().is_empty());
+        let copy = s.add_variant(scene).unwrap();
+        let copied: Vec<&Node> = s.find(copy).unwrap().children.iter().collect();
+        assert_eq!(copied[1].of, Some(copied[0].id));
+        assert_eq!(beats(&s), [copied[1].id]);
+        assert_eq!(crate::fountain::to_fountain(&s).matches("ANNE").count(), 1);
     }
 }

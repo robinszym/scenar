@@ -465,3 +465,61 @@ input.who:focus { outline: none; border-bottom-color: var(--acc); }
 /* Whether the story is on the server, at the foot. */
 .saved { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 .saved.warns, .saved a { color: var(--acc); }
+
+/* A line to fill in the panel, under what it asks. */
+.line { width: 100%; box-sizing: border-box; padding: 3px 0; font: inherit; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; resize: none; }
+.line:hover, .line:focus { border-bottom-color: var(--mute); }
+.line::placeholder, .summary::placeholder { color: var(--mute); }
+.field { display: block; margin: 10px 0; }
+.field .mute { display: block; color: var(--mute); font-size: 0.85em; }
+.follow .field + .actions { margin: 12px 0 0; }
+/* Finding, replacing, and the way back. */
+.find .option { margin: 8px 0 12px; }
+.find .btn { display: block; margin: 8px 0 16px; }
+.hit { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); width: 100%; padding: 4px 0; text-align: left; }
+.hit .mute { color: var(--mute); }
+.hit:hover b { color: var(--acc); }
+.undo { display: flex; justify-content: space-between; align-items: baseline; gap: 1em; margin: 0 0 14px; padding: 6px 10px; background: var(--tint); }
+.undo .mute { color: var(--mute); }
+/* The plan: a scene's colour, its title, and what happens in it. */
+.chapters .row.link { height: auto; align-items: flex-start; }
+.dot { flex: none; width: 24px; height: 1.6em; display: grid; place-items: center; }
+.dot::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c); border: 1px solid var(--c); }
+.dot.none::before { background: none; border-color: var(--mute); }
+.summary { display: block; width: 100%; padding: 0; font: inherit; font-size: 0.8em; color: var(--mute); background: none; border: 0; text-overflow: ellipsis; }
+.summary:focus { outline: none; color: var(--ink); }
+@media (hover: hover) {
+  .dot.none, .summary.none::placeholder { opacity: 0; }
+  .row:hover .dot.none, .dot.none:focus-visible, .row:hover .summary.none::placeholder, .summary.none:focus::placeholder { opacity: 1; }
+}
+.reading .dot.none, .reading .summary.none { visibility: hidden; }
+button.scene-cell.colored { background: var(--c); }
+/* The table of scenes. */
+.table-view { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 1em var(--pad); }
+.table-view .opened-head .heading { margin: 0; }
+.table-scroll { flex: 1; min-height: 0; overflow: auto; }
+.table-view table { border-collapse: separate; border-spacing: 0; }
+.table-view thead td, .table-view thead th { position: sticky; top: 0; z-index: 1; background: var(--paper); border-bottom: 1px solid var(--ink); }
+.table-view thead th { padding: 0 0 8px; vertical-align: bottom; font-weight: 400; }
+.table-view thead th span { writing-mode: vertical-rl; transform: rotate(180deg); max-height: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-view thead th.object { color: var(--mute); }
+.table-view tbody th { position: sticky; left: 0; background: var(--paper); padding: 0 1.4em 0 0; text-align: left; font-weight: 400; }
+.table-view thead td { left: 0; z-index: 2; }
+.table-view tbody th button { display: block; width: 100%; max-width: 44ch; min-height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.table-view tbody th button:hover { color: var(--acc); }
+.table-view tbody td { min-width: 2.6em; text-align: center; }
+.table-view tbody tr > * { border-bottom: 1px solid var(--line); }
+.table-view tbody tr:hover > * { background: var(--side); }
+.table-view .mute { color: var(--mute); }
+@media (max-width: 600px) { .table-view tbody th button { max-width: 18ch; } }
+/* A page cut within a beat; numbers locked, scenes gone. */
+.cut { position: absolute; left: 100%; margin-left: 0.6em; color: var(--mute); font-size: 0.8em; line-height: 1; border-top: 1px solid var(--ink); padding: 0.3em 0 0 0.6em; pointer-events: none; }
+.locked { flex: none; font-weight: 400; color: var(--mute); }
+.gone-scene { margin: 1.2em 0 0 4em; color: var(--mute); }
+.gone-scene span { display: inline-block; min-width: 3em; }
+/* Said at once with the speech before. */
+.screen.dual > .character:first-child::after { content: " (en même temps)"; color: var(--mute); }
+.beat > .variants { grid-column: 2; margin: 0.3em 0 0; }
+/* Read aloud: where the voice is. */
+.beat.aloud .grow, .scene.aloud .slug { background: var(--acc-soft); }
+.playing { color: var(--acc); margin: 0 auto; }

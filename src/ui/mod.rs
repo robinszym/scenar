@@ -7,14 +7,17 @@
 //! and the panel opening over it; from a desktop on, the timeline beside
 //! it; on an ultra-wide screen, the script in pages and the panel too.
 
+mod aloud;
 mod circle;
 mod comments;
 mod field;
+mod find;
 mod footer;
 mod frieze;
 mod panel;
 mod popup;
 mod script;
+mod table;
 mod timeline;
 mod tools;
 mod typing;
@@ -25,7 +28,7 @@ use leptos::task::spawn_local;
 
 use scenar::shared::Field;
 
-use crate::state::{Group, Popup, State, Tab};
+use crate::state::{Group, Over, Popup, State, Tab};
 use crate::storage;
 
 /// The `⋯` button that opens the actions of the block `id`.
@@ -69,7 +72,9 @@ fn Page(reopen: RwSignal<Option<Tab>>) -> impl IntoView {
     let keys = window_event_listener(leptos::ev::keydown, move |ev| {
         if ev.key() == "Escape" {
             // The nearest first: a popup, then the panel, then the menu.
-            if st.popup.with_untracked(Option::is_some) {
+            if st.aloud.get_untracked().is_some() {
+                aloud::stop(st);
+            } else if st.popup.with_untracked(Option::is_some) {
                 st.close_popup();
             } else if st.panel.get_untracked() {
                 st.panel.set(false);
@@ -79,7 +84,10 @@ fn Page(reopen: RwSignal<Option<Tab>>) -> impl IntoView {
         }
         tools::on_key(st, typing, &ev);
     });
-    on_cleanup(move || keys.remove());
+    on_cleanup(move || {
+        keys.remove();
+        aloud::stop(st);
+    });
     let picker = NodeRef::<leptos::html::Input>::new();
     provide_context(Picker(picker));
     let import = move |_| {
@@ -99,8 +107,8 @@ fn Page(reopen: RwSignal<Option<Tab>>) -> impl IntoView {
                 <span class="logo">"Scenar"</span>
                 <span class="end">
                     {timeline::who(st)}
-                    <button class="btn" class:on=st.circle title="Les scènes en cercle, et ce qui les relie"
-                        on:click=move |_| st.circle.update(|c| *c = !*c)>"Cercle"</button>
+                    <button class="btn" class:on=move || st.over.get() == Some(Over::Circle) title="Les scènes en cercle, et ce qui les relie"
+                        on:click=move |_| st.over.update(|o| *o = if *o == Some(Over::Circle) { None } else { Some(Over::Circle) })>"Cercle"</button>
                     <button class="btn" title="Les actes et les scènes" on:click=move |ev| st.toggle_popup(Popup::Timeline, &ev)>
                         "Plan"
                     </button>
@@ -217,6 +225,22 @@ fn export(st: State) -> AnyView {
             </div>
             <p class="hint">"Le PDF suit la mise en page standard d'un scénario : c'est lui qu'on envoie."</p>
         </section>
+        {(!st.reader).then(|| view! {
+            <section>
+                <h3 class="heading">"Page de titre"</h3>
+                <label class="field">
+                    <span class="mute">"Auteur"</span>
+                    <input class="line" prop:value=move || st.story.with(|s| s.author.clone())
+                        on:change=move |ev| st.edit(|s| s.author = event_target_value(&ev).trim().into())/>
+                </label>
+                <label class="field">
+                    <span class="mute">"Contact"</span>
+                    <textarea class="line" rows="3" placeholder="Adresse, téléphone, e-mail"
+                        prop:value=move || st.story.with(|s| s.contact.clone())
+                        on:change=move |ev| st.edit(|s| s.contact = event_target_value(&ev).trim().into())></textarea>
+                </label>
+            </section>
+        })}
     }
     .into_any()
 }

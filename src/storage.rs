@@ -251,6 +251,11 @@ pub fn set_dark(dark: bool) {
     }
 }
 
+/// Downloads the table of scenes, `<title>.csv`.
+pub fn export_csv(title: &str, csv: &str) -> Result<(), JsValue> {
+    download(csv, "text/csv", &format!("{}.csv", file_stem(title)))
+}
+
 /// Downloads the story as `<title>.scenar.json`.
 pub fn export(story: &Story) -> Result<(), JsValue> {
     download(&story.to_json(), "application/json", &format!("{}.scenar.json", file_stem(&story.title)))

@@ -79,7 +79,8 @@ fn block(st: State, b: Block, weight: impl Fn(u64) -> f64 + Copy + Send + Sync +
         return view! {
             <button
                 class="cell scene-cell"
-                style=grow
+                class:colored=move || st.scene_color(id).is_some()
+                style=move || format!("{}; --c: {}", grow(), st.scene_color(id).unwrap_or("transparent"))
                 title=move || format!("{} {}", b.label, title())
                 class:warns=warns
                 class:sel=move || st.is_selected(id) || st.selected.get().is_some_and(|s| st.story.with(|t| t.parent(s) == Some(id)))

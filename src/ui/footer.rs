@@ -21,6 +21,7 @@ pub fn Footer() -> impl IntoView {
                         n => format!("{n} commentaire{} de toi", plural(n)),
                     }}
                 </button>
+                {super::aloud::playing(st)}
                 {super::timeline::saved(st)}
             </footer>
         }
@@ -35,7 +36,8 @@ pub fn Footer() -> impl IntoView {
                     n => format!(" · {n} à revoir"),
                 }}
             </button>
-            {super::typing::keys(expect_context())}
+            {move || st.aloud.get().is_none().then(|| super::typing::keys(expect_context()))}
+            {super::aloud::playing(st)}
             {super::timeline::saved(st)}
             {move || {
                 // Always there on a link the writer keeps: the changes become a version.

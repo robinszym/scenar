@@ -3,6 +3,7 @@
 //! closed by a click outside, Escape, or the choice made in it.
 
 use leptos::prelude::*;
+use scenar::fountain;
 use scenar::model::{Level, Side};
 
 use super::timeline::Timeline;
@@ -80,6 +81,38 @@ fn menu(st: State, id: u64) -> AnyView {
                 }
             }),
         ));
+    }
+    if level == Level::Beat && !st.reader {
+        items.push((
+            "⑂ Écrire une autre version".into(),
+            Box::new(move || {
+                if let Some(v) = st.edit(|s| s.add_variant(id)) {
+                    st.reveal(v);
+                }
+            }),
+        ));
+        if st.story.with_untracked(|s| s.variants(id).len()) > 1 {
+            items.push((
+                "✓ Ne garder que cette version".into(),
+                Box::new(move || {
+                    if storage::confirm("Garder cette version et supprimer les autres ?") {
+                        st.edit(|s| s.adopt(&[id]));
+                    }
+                }),
+            ));
+        }
+        let text = st.story.with_untracked(|s| s.find(id).map(|n| n.text.clone())).unwrap_or_default();
+        if fountain::layout(&text) == "dialogue" {
+            let label = if fountain::is_dual(&text) {
+                "Dire après la réplique d'avant"
+            } else {
+                "Dire en même temps que la réplique d'avant"
+            };
+            items.push((format!("‖ {label}"), Box::new(move || st.edit(|s| s.toggle_dual(id)))));
+        }
+    }
+    if level != Level::Act {
+        items.push(("▷ Lire à voix haute d'ici".into(), Box::new(move || super::aloud::read(st, Some(id)))));
     }
     items.push(("× Archiver".into(), Box::new(move || st.archive(id))));
     view! {

@@ -47,8 +47,11 @@ pub fn Panel() -> impl IntoView {
         }
         .into_any(),
         Tab::Insert => view! { <section class="toolset"><tools::Insert/></section> }.into_any(),
-        Tab::Cast => view! { <Follow/> <section class="toolset"><tools::Cast/></section> }.into_any(),
+        Tab::Cast => {
+            view! { {super::find::undo(st)} <Follow/> <section class="toolset"><tools::Cast/></section> }.into_any()
+        }
         Tab::Length => view! { <section class="toolset"><tools::Length/></section> }.into_any(),
+        Tab::Find => view! { <section class="toolset"><super::find::Find/></section> }.into_any(),
         Tab::Reviews => view! { <section class="toolset"><super::comments::Comments/></section> }.into_any(),
         Tab::Check => view! { <Check/> }.into_any(),
         Tab::Share => super::share(st),
@@ -211,12 +214,29 @@ pub(super) fn to_check(st: State) -> impl IntoView {
     }
 }
 
+/// The other names of the element followed, to write as they come.
+fn aliases(st: State) -> impl IntoView {
+    let key = st.focus.get_untracked().unwrap_or_default();
+    let now = st.analysis.with_untracked(|a| a.element(&key).map(|e| a.elements[e].aliases.join(", ")));
+    let change = move |ev: leptos::ev::Event| {
+        let names = event_target_value(&ev).replace(['(', ')', '\n'], " ");
+        let names: Vec<String> = names.split(',').map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect();
+        st.edit(|s| s.set_aliases(&key, &names));
+    };
+    view! {
+        <label class="field">
+            <span class="mute">"Aussi appelé"</span>
+            <input class="line" autocomplete="off" placeholder="la clé dorée, le sésame" prop:value=now on:change=change/>
+        </label>
+    }
+}
+
 /// Where the followed word comes back, one mark each time: the element in
 /// focus on the Éléments tab, the speaker on Personnages.
 #[component]
 fn Follow() -> impl IntoView {
     let st = expect_context::<State>();
-    let followed = move || -> Option<(String, Vec<usize>)> {
+    let followed = Memo::new(move |_| -> Option<(String, Vec<usize>)> {
         if st.tab.get() == Tab::Elements {
             let key = st.focus.get()?;
             st.analysis.with(|a| {
@@ -236,12 +256,13 @@ fn Follow() -> impl IntoView {
                 .collect();
             Some((name, hits))
         }
-    };
+    });
     let close = move |_| {
         if st.tab.get_untracked() == Tab::Elements { st.focus.set(None) } else { st.speaker.set(None) }
     };
     move || {
-        let (name, hits) = followed()?;
+        let (name, hits) = followed.get()?;
+        let element = (st.tab.get_untracked() == Tab::Elements && !st.reader).then(|| aliases(st));
         let speaker = (st.tab.get_untracked() == Tab::Cast).then(|| name.clone());
         let count = hits.len();
         let marks = hits
@@ -255,6 +276,8 @@ fn Follow() -> impl IntoView {
                     <button class="close" title="Ne plus suivre" on:click=close>"×"</button>
                 </h3>
                 <span class="flow">{marks}</span>
+                {element}
+                {(!st.reader).then(|| speaker.clone().map(|who| super::find::rename(st, who)))}
                 {speaker.map(|who| view! {
                     <div class="actions">
                         <button class="btn" title="Le scénario en PDF, ses répliques surlignées : pour qui le joue"

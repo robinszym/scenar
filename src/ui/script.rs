@@ -10,7 +10,7 @@ use scenar::shared::Field;
 
 use super::{comments, field, more};
 use crate::dnd;
-use crate::state::{Popup, State};
+use crate::state::{Over, Popup, State};
 use crate::storage::dom_id;
 
 /// The living children of `id`, or the acts for `None`.
@@ -44,10 +44,13 @@ pub fn Script() -> impl IntoView {
             {super::versions::tab_bar(st)}
             {comments::bar(st)}
             {move || st.open_version.get().map(|n| view! { <super::versions::Opened n=n/> })}
-            {move || (st.circle.get() && st.open_version.get().is_none()).then(|| view! { <super::circle::Circle/> })}
+            {move || st.over.get().filter(|_| st.open_version.get().is_none()).map(|over| match over {
+                Over::Circle => view! { <super::circle::Circle/> }.into_any(),
+                Over::Table => view! { <super::table::Table/> }.into_any(),
+            })}
             <div
                 class="pages"
-                class:hidden=move || st.open_version.get().is_some() || st.circle.get()
+                class:hidden=move || st.open_version.get().is_some() || st.over.get().is_some()
                 node_ref=st.script
                 on:scroll=move |_| {
                     st.spy();
@@ -62,6 +65,7 @@ pub fn Script() -> impl IntoView {
                     <For each=move || acts.get() key=|id| *id let:act>
                         <Act id=act/>
                     </For>
+                    {gone(st, None)}
                     <button class="btn add" on:click=add_act>"+ acte"</button>
                 </div>
             </div>
@@ -104,10 +108,33 @@ fn Act(id: u64) -> impl IntoView {
 /// script prints it: `2.`.
 fn page_break(st: State, id: u64) -> impl IntoView {
     move || {
-        let page = st.pages.with(|p| p.iter().find(|s| s.0 == id).map(|s| s.1.clone()))?;
+        let page = st.pages.with(|p| p.iter().find(|s| s.block == id && s.row == 0).map(|s| s.number.clone()))?;
         Some(
             view! { <div class="page-break" aria-label=format!("Page {page}")><span>{format!("{page}.")}</span></div> },
         )
+    }
+}
+
+/// Where a page starts within the beat `id`: a mark across it, as far down
+/// as the page is cut, for a text field cannot be.
+fn cuts(st: State, id: u64) -> impl IntoView {
+    move || {
+        let cuts = st.pages.with(|p| p.iter().filter(|s| s.block == id && s.row > 0).cloned().collect::<Vec<_>>());
+        cuts.into_iter()
+            .map(|c| {
+                let top = 100 * c.row / c.of.max(1);
+                view! { <div class="cut" style=format!("top: {top}%") aria-label=format!("Page {}", c.number)>{format!("{}.", c.number)}</div> }
+            })
+            .collect_view()
+    }
+}
+
+/// The scenes gone since their numbers were locked, over the scene that
+/// came after them, or at the end.
+fn gone(st: State, scene: Option<u64>) -> impl IntoView {
+    move || {
+        let gone = st.numbers.with(|n| n.iter().find(|n| n.scene == scene).map(|n| n.gone.clone())).unwrap_or_default();
+        gone.into_iter().map(|n| view! { <p class="gone-scene"><span>{n}</span>" Scène supprimée"</p> }).collect_view()
     }
 }
 
@@ -121,9 +148,11 @@ fn Scene(id: u64) -> impl IntoView {
             st.reveal(new);
         }
     };
+    let locked = move || st.numbers.with(|n| n.iter().find(|n| n.scene == Some(id)).map(|n| n.number.clone()));
     view! {
-        <section class="scene" class:sel=move || st.is_selected(id) id=dom_id(id)>
+        <section class="scene" class:sel=move || st.is_selected(id) class:aloud=move || st.aloud.get() == Some(id) id=dom_id(id)>
             {page_break(st, id)}
+            {gone(st, Some(id))}
             <div
                 class=move || format!("slug{}", dnd::class(st, id))
                 on:click=move |_| st.select(id)
@@ -135,9 +164,10 @@ fn Scene(id: u64) -> impl IntoView {
                     {label}
                 </span>
                 {field::heading(st, id)}
+                {move || locked().map(|n| view! { <span class="locked" title="Le numéro de la scène, figé">{n}</span> })}
                 {more(st, id)}
             </div>
-            {variants(st, id)}
+            {variants(st, id, Level::Scene)}
             <For each=move || beats.get() key=|id| *id let:beat>
                 {page_break(st, beat)}
                 <Beat id=beat/>
@@ -147,9 +177,9 @@ fn Scene(id: u64) -> impl IntoView {
     }
 }
 
-/// Under a scene that has variants, each of them, to show in its place; the
-/// one shown named in a field.
-fn variants(st: State, id: u64) -> impl IntoView {
+/// Under a scene or a beat that has variants, each of them, to show in its
+/// place; the one shown named in a field.
+fn variants(st: State, id: u64, level: Level) -> impl IntoView {
     move || {
         let list: Vec<(u64, String)> = st.story.with(|s| {
             s.variants(id)
@@ -187,8 +217,8 @@ fn variants(st: State, id: u64) -> impl IntoView {
                     <span class="mute">"Variantes"</span>
                     {chips}
                     {(!st.reader).then(|| view! {
-                        <button class="chip" title="Une autre façon d'écrire cette scène" on:click=move |_| {
-                            if let Some(v) = st.edit(|s| s.branch_off(id)) {
+                        <button class="chip" title="Une autre façon de l'écrire" on:click=move |_| {
+                            if let Some(v) = st.edit(|s| if level == Level::Scene { s.branch_off(id) } else { s.add_variant(id) }) {
                                 st.reveal(v);
                             }
                         }>"+"</button>
@@ -214,7 +244,10 @@ fn Beat(id: u64) -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     });
-    let class = move || format!("beat{}{}", if st.holds_lit(id) { " hl" } else { "" }, dnd::class(st, id));
+    let class = move || {
+        let aloud = if st.aloud.get() == Some(id) { " aloud" } else { "" };
+        format!("beat{}{aloud}{}", if st.holds_lit(id) { " hl" } else { "" }, dnd::class(st, id))
+    };
     // A dialogue, a transition or a centered line shows as a screenplay sets
     // it, and as the plain text it is while it is being written.
     let editing = RwSignal::new(false);
@@ -238,7 +271,7 @@ fn Beat(id: u64) -> impl IntoView {
     let marks = move || {
         let mut marks: Vec<(std::ops::Range<usize>, &'static str)> =
             st.lit_spans(id).into_iter().map(|r| (r, "lit")).collect();
-        marks.extend(st.speeches(id).into_iter().map(|r| (r, "said")));
+        marks.extend(st.speeches(id).into_iter().chain(st.found(id)).map(|r| (r, "said")));
         marks.extend(
             comments::spans(st, id).into_iter().map(|(r, on)| (r, if on { "commented on" } else { "commented" })),
         );
@@ -272,7 +305,7 @@ fn Beat(id: u64) -> impl IntoView {
                     page().then(|| {
                         let mut marks = marks();
                         marks.extend(text.with(|t| scenar::engine::marks(t)));
-                        view! { <div class="screen" aria-hidden="true">{screen(&text.get(), &marks)}</div> }
+                        view! { <div class="screen" class:dual=text.with(|t| fountain::is_dual(t)) aria-hidden="true">{screen(&text.get(), &marks)}</div> }
                     })
                 }}
                 <div class="mirror" aria-hidden="true">{move || marked(&text.get(), &marks())}</div>
@@ -287,9 +320,11 @@ fn Beat(id: u64) -> impl IntoView {
                     <button title="Proposer une réécriture du passage sélectionné, ou de tout le beat"
                         on:click=move |ev| { ev.stop_propagation(); comments::start(st, true); }>"+ Suggérer"</button>
                 </div>
+                {cuts(st, id)}
                 {super::versions::bar(st, id, changed)}
                 {super::versions::what_changed(st, id, changed)}
             </div>
+            {variants(st, id, Level::Beat)}
         </div>
     }
 }

@@ -175,25 +175,38 @@ pub fn settings(st: State) -> impl IntoView {
     .into_any()
 }
 
-/// Locking the pages, for a production: their numbers hold from then on,
-/// and what is revised since is starred in the PDF.
+/// Locking the numbers, for a production: those of the pages and the scenes
+/// hold from then on, and what is revised since is starred in the PDF, on
+/// pages in the colour of the revision.
 pub fn lock(st: State) -> impl IntoView {
-    let locked = move || st.story.with(|s| s.lock.as_ref().map(|l| l.version));
+    let locked = move || st.story.with(|s| s.lock.as_ref().map(|l| (l.version, l.revision(0).0, l.revision(1).0)));
     let unlock = move |_| {
-        if storage::confirm("Déverrouiller les pages ? Elles seront renumérotées 1, 2, 3…") {
+        if storage::confirm("Libérer les numéros ? Pages et scènes seront renumérotées 1, 2, 3…") {
             st.edit(|s| s.lock = None);
+        }
+    };
+    let next = move |name: &'static str| {
+        if storage::confirm(&format!(
+            "Clore la révision {name} ? Exporte d'abord son PDF : ses marques s'effacent ensuite."
+        )) {
+            st.next_revision();
         }
     };
     view! {
         <section>
             {move || match locked() {
                 None => view! {
-                    <p class="hint">"Une fois le tournage préparé, verrouille les pages : chacune garde son numéro, ce qui s'ajoute va sur des pages 12A, 12B, et les révisions sont marquées d'une * dans le PDF."</p>
-                    <button class="btn" on:click=move |_| st.lock_pages()>"Verrouiller les pages"</button>
+                    <p class="hint">"Pour un tournage : chaque page et chaque scène garde son numéro. Ce qui s'ajoute devient 12A ou 28A, une scène retirée reste indiquée « supprimée »."</p>
+                    <button class="btn" on:click=move |_| st.lock_pages()>"Figer les numéros"</button>
                 }.into_any(),
-                Some(v) => view! {
-                    <p class="hint">{format!("Pages verrouillées depuis v{v} : les révisions depuis sont marquées d'une * dans le PDF.")}</p>
-                    <button class="btn" on:click=unlock>"Déverrouiller"</button>
+                Some((v, now, after)) => view! {
+                    <p><b>{format!("Révision {now} en cours")}</b></p>
+                    <p class="hint">{format!("Dans le PDF, ce qui a changé depuis v{v} est marqué d'une *, sur des pages de cette couleur.")}</p>
+                    <div class="actions">
+                        <button class="btn" on:click=move |_| st.export_pdf(None)>"PDF"</button>
+                        <button class="btn" on:click=move |_| next(now)>{format!("Passer à la révision {after}")}</button>
+                        <button class="btn" on:click=unlock>"Libérer les numéros"</button>
+                    </div>
                 }.into_any(),
             }}
         </section>

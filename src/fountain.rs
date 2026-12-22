@@ -18,23 +18,25 @@ impl Story {
         let text = without_boneyard(&text.replace("\r\n", "\n").replace('\r', "\n"));
         let mut lines = text.lines().peekable();
 
-        let mut title = Vec::new();
+        // The title page: each key with its lines.
+        let mut front: Vec<(String, Vec<&str>)> = Vec::new();
         if lines.peek().is_some_and(|l| key(l).is_some()) {
-            let mut in_title = false;
             while let Some(line) = lines.next_if(|l| !l.trim().is_empty()) {
-                match key(line) {
-                    Some((k, v)) => {
-                        in_title = k.eq_ignore_ascii_case("title");
-                        if in_title && !v.is_empty() {
-                            title.push(v);
-                        }
-                    }
-                    None if in_title => title.push(line.trim()),
-                    None => {}
+                match (key(line), front.last_mut()) {
+                    (Some((k, v)), _) => front.push((k.to_lowercase(), vec![v])),
+                    (None, Some(last)) => last.1.push(line.trim()),
+                    (None, None) => {}
                 }
             }
         }
-        let title = title.join(" ").replace(['*', '_'], "");
+        let front = |keys: &[&str], with: &str| {
+            let found = front.iter().find(|f| keys.contains(&f.0.as_str()));
+            let lines = found.iter().flat_map(|f| &f.1).filter(|l| !l.is_empty()).copied().collect::<Vec<_>>();
+            lines.join(with).replace(['*', '_'], "")
+        };
+        let title = front(&["title"], " ");
+        let author = front(&["author", "authors"], " ");
+        let contact = front(&["contact"], "\n");
 
         let mut acts: Vec<Node> = Vec::new();
         let mut paragraph: Vec<&str> = Vec::new();
@@ -55,6 +57,11 @@ impl Story {
                     acts.push(node("Nouvel acte", ""));
                 }
                 acts.last_mut().unwrap().children.push(node(&name, ""));
+                paragraph.drain(..1);
+            }
+            // A synopsis is the scene's summary.
+            if let Some(line) = paragraph.first().and_then(|l| l.trim().strip_prefix("= ")) {
+                scene(&mut acts).summary = line.trim().into();
                 paragraph.drain(..1);
             }
             paragraph.retain(|l| !(l.trim().len() >= 3 && l.trim().chars().all(|c| c == '=')));
@@ -80,19 +87,9 @@ impl Story {
                 }
             }
         }
-        let mut story = if acts.is_empty() {
-            Story::blank()
-        } else {
-            Story {
-                format: FORMAT,
-                title: String::new(),
-                acts,
-                reviews: Vec::new(),
-                branches: Vec::new(),
-                lock: None,
-                mirrors: Vec::new(),
-            }
-        };
+        let mut story =
+            if acts.is_empty() { Story::blank() } else { Story { format: FORMAT, acts, ..Story::default() } };
+        (story.author, story.contact) = (author, contact);
         story.title = if title.is_empty() { "Sans titre".into() } else { title };
         story
     }
@@ -200,6 +197,7 @@ fn paragraph_elements(text: &str) -> Vec<(&'static str, Range<usize>)> {
         let class = match kind {
             "dialogue" if !named && !line.trim().is_empty() => {
                 named = true;
+                range.end -= line.len() - uncued(line).len();
                 "character"
             }
             "dialogue" if line.trim_start().starts_with('(') => "parenthetical",
@@ -217,6 +215,28 @@ fn paragraph_elements(text: &str) -> Vec<(&'static str, Range<usize>)> {
         out.push((class, range));
     }
     out
+}
+
+/// `line`, a cue, without the `^` that has it said at once with the speech
+/// before.
+fn uncued(line: &str) -> &str {
+    line.trim_end().strip_suffix('^').map_or(line, str::trim_end)
+}
+
+/// Whether the speech that opens `text` is said at once with the one before.
+pub fn is_dual(text: &str) -> bool {
+    typeset(text.trim_start()).first().is_some_and(|l| l.2)
+}
+
+/// `text`, which opens with a cue, said at once with the speech before, or
+/// no longer.
+pub fn toggle_dual(text: &str) -> String {
+    let start = text.len() - text.trim_start().len();
+    let end = text[start..].find('\n').map_or(text.len(), |i| start + i);
+    let cue = &text[start..end];
+    let bare = uncued(cue);
+    let sign = if bare == cue { " ^" } else { "" };
+    format!("{}{}{sign}{}", &text[..start], bare.trim_end(), &text[end..])
 }
 
 /// The characters who speak in a beat, one per line of dialogue, in
@@ -286,7 +306,7 @@ fn width(class: &str) -> usize {
 /// `line` broken between words into lines of `width` characters at most; a
 /// word longer than that is cut. The space French sets before `: ; ? !` and
 /// inside `« »` holds, as a no-break space.
-fn wrap(line: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap(line: &str, width: usize) -> Vec<String> {
     let mut line = line.to_string();
     for (from, to) in [
         (" :", "\u{a0}:"),
@@ -319,13 +339,21 @@ fn wrap(line: &str, width: usize) -> Vec<String> {
 
 /// A beat as the page sets it, line by line: each line's element (see
 /// [`elements`]) and its text, without the signs of tags,
-/// broken to the element's column. The editor counts pages by it and the
-/// PDF prints it, so both break pages alike.
+/// broken to the element's column.
 pub fn set(text: &str) -> Vec<(&'static str, String)> {
+    typeset(text).into_iter().map(|(class, line, _)| (class, line)).collect()
+}
+
+/// The same, with whether the line names who speaks at once with the
+/// speech before, as Fountain's `^` says.
+pub(crate) fn typeset(text: &str) -> Vec<(&'static str, String, bool)> {
     let plain = crate::engine::plain(text);
     elements(&plain)
         .into_iter()
-        .flat_map(|(class, range)| wrap(plain[range].trim(), width(class)).into_iter().map(move |l| (class, l)))
+        .flat_map(|(class, range)| {
+            let dual = class == "character" && plain[range.end..].trim_start_matches([' ', '\t']).starts_with('^');
+            wrap(plain[range].trim(), width(class)).into_iter().map(move |l| (class, l, dual))
+        })
         .collect()
 }
 
@@ -341,66 +369,6 @@ pub fn lines(text: &str) -> (usize, usize) {
     (set.len() + 1, dialogue)
 }
 
-/// The scenes and beats that exist, in reading order, as [`page_starts`]
-/// takes them: a scene's heading and the blank line after it, a beat's
-/// [`lines`].
-pub fn blocks(story: &Story) -> Vec<(u64, usize, bool)> {
-    story
-        .live()
-        .into_iter()
-        .filter(|n| n.level != Level::Act)
-        .map(|n| match n.level {
-            Level::Scene => (n.id, 2, true),
-            _ => (n.id, story.find(n.id).map_or(2, |b| lines(&b.text).0), false),
-        })
-        .collect()
-}
-
-/// Where pages start: for each block, in reading order, its id, the lines
-/// it takes and whether it is a scene heading, gives the blocks that open a
-/// page after the first, with that page's number. A heading never ends a
-/// page: it goes over with its first line.
-///
-/// With `locked` pages, the blocks that opened them, with their numbers,
-/// still do: a page that overflows goes on A pages (`12A`, `12B`), and the
-/// numbers of pages gone are taken by the page before (`12-13`). Past the
-/// last locked page, numbers go on as usual.
-/// shortcut: breaks fall between beats, never inside one as a typeset
-/// script would; a page can run a few lines long or short.
-pub fn page_starts(blocks: impl IntoIterator<Item = (u64, usize, bool)>, locked: &[(u64, u32)]) -> Vec<(u64, String)> {
-    let last = locked.iter().map(|l| l.1).max().unwrap_or(0);
-    let (mut used, mut page, mut extra, mut starts) = (0, 1, 0, Vec::<(u64, String)>::new());
-    for (id, lines, heading) in blocks {
-        let needs = if heading { lines + 1 } else { lines };
-        match locked.iter().find(|l| l.0 == id) {
-            Some(&(_, n)) if n > page => {
-                if n > page + 1
-                    && extra == 0
-                    && let Some(before) = starts.last_mut()
-                {
-                    before.1 = format!("{page}-{}", n - 1);
-                }
-                (page, extra, used) = (n, 0, 0);
-                starts.push((id, n.to_string()));
-            }
-            _ if used > 0 && used + needs > LINES_PER_PAGE => {
-                used = 0;
-                if page < last {
-                    extra += 1;
-                    // shortcut: past Z, letters go on in ASCII; no page grows by 26.
-                    starts.push((id, format!("{page}{}", (b'A' + extra - 1) as char)));
-                } else {
-                    page += 1;
-                    starts.push((id, page.to_string()));
-                }
-            }
-            _ => {}
-        }
-        used += lines;
-    }
-    starts
-}
-
 /// The story as a Fountain screenplay, archived blocks left out: acts as
 /// `#` sections, scenes as headings (forced with `.` when they do not read
 /// as one), beats as paragraphs.
@@ -408,14 +376,28 @@ pub fn page_starts(blocks: impl IntoIterator<Item = (u64, usize, bool)>, locked:
 /// per paragraph, and one that starts like a heading or a section is read as
 /// one; escape them if it matters.
 pub fn to_fountain(story: &Story) -> String {
-    let mut out = format!("Title: {}\n\n", story.title);
+    let mut out = format!("Title: {}\n", story.title);
+    if !story.author.is_empty() {
+        out += &format!("Author: {}\n", story.author);
+    }
+    if !story.contact.is_empty() {
+        out += &format!("Contact:\n    {}\n", story.contact.replace('\n', "\n    "));
+    }
+    out.push('\n');
+    let numbers = story.scene_numbers();
     let shadowed = story.shadowed();
     for act in story.acts.iter().filter(|n| n.counts()) {
         out += &format!("# {}\n\n", act.title);
         for scene in act.children.iter().filter(|n| n.counts() && !shadowed.contains(&n.id)) {
             let forced = if scene_heading(&scene.title).is_some_and(|h| h == scene.title) { "" } else { "." };
-            out += &format!("{forced}{}\n\n", scene.title);
-            for beat in scene.children.iter().filter(|n| n.counts() && !n.text.trim().is_empty()) {
+            let number = numbers.iter().find(|n| n.scene == Some(scene.id));
+            out +=
+                &format!("{forced}{}{}\n\n", scene.title, number.map_or(String::new(), |n| format!(" #{}#", n.number)));
+            if !scene.summary.is_empty() {
+                out += &format!("= {}\n\n", scene.summary);
+            }
+            let beats = scene.children.iter().filter(|n| n.counts() && !shadowed.contains(&n.id));
+            for beat in beats.filter(|n| !n.text.trim().is_empty()) {
                 out += &format!("{}\n\n", beat.text.trim());
             }
         }
@@ -543,30 +525,18 @@ mod tests {
     }
 
     #[test]
-    fn pages_break_between_blocks_and_keep_headings_with_their_text() {
-        // 53 lines, then a heading that would end the page: it opens page 2.
-        let blocks = [(1, 2, true), (2, 51, false), (3, 2, true), (4, 4, false), (5, 50, false)];
-        assert_eq!(page_starts(blocks, &[]), [(3, "2".into()), (5, "3".into())]);
-        assert_eq!(page_starts([(1, 70, false), (2, 1, false)], &[]), [(2, "2".into())]);
-    }
-
-    #[test]
-    fn locked_pages_keep_their_numbers_and_take_a_pages_or_join() {
-        let locked = [(2, 2), (3, 3), (4, 4)];
-        // As locked: one block a page.
-        let page = |id| (id, 50, false);
-        let s = |v: &[(u64, &str)]| v.iter().map(|&(id, n)| (id, n.to_string())).collect::<Vec<_>>();
-        assert_eq!(page_starts([page(1), page(2), page(3), page(4)], &locked), s(&[(2, "2"), (3, "3"), (4, "4")]));
-        // Page 2 grows by a block: it goes on 2A, and 3 stays 3.
-        assert_eq!(
-            page_starts([page(1), page(2), page(9), page(3), page(4)], &locked),
-            s(&[(2, "2"), (9, "2A"), (3, "3"), (4, "4")])
-        );
-        // Page 3 is gone: page 2 takes its number. Pages after the last go on.
-        assert_eq!(
-            page_starts([page(1), page(2), page(4), page(5), page(6)], &locked),
-            s(&[(2, "2-3"), (4, "4"), (5, "5"), (6, "6")])
-        );
+    fn the_title_page_and_the_summaries_come_back_and_a_dual_sign_is_no_part_of_a_name() {
+        let text =
+            "Title: A\nAuthor: Anne\nContact:\n    12, rue B\n    a@b.fr\n\nINT. A\n\n= Elle part.\n\nANNE ^\nOui.";
+        let s = Story::from_fountain(text, true);
+        assert_eq!((s.author.as_str(), s.contact.as_str()), ("Anne", "12, rue B\na@b.fr"));
+        assert_eq!(s.acts[0].children[0].summary, "Elle part.");
+        let back = Story::from_fountain(&to_fountain(&s), true);
+        assert_eq!((&back.author, &back.contact, outline(&back)), (&s.author, &s.contact, outline(&s)));
+        let beat = &s.acts[0].children[0].children[0].text;
+        assert_eq!(set(beat)[0].1, "ANNE");
+        assert_eq!(toggle_dual(beat), "ANNE\nOui.");
+        assert_eq!(toggle_dual(&toggle_dual(beat)), *beat);
     }
 
     #[test]

@@ -6,17 +6,18 @@
 //! Courier is one of the fonts every PDF reader carries, and it is
 //! monospaced: placing each line is all the typesetting there is, so the
 //! file is written by hand, without a library. The pages break where the
-//! editor shows them break: both lay beats out with [`fountain::set`] and
-//! break pages with [`fountain::page_starts`].
+//! editor shows them break, as [`crate::page`] says.
 //!
 //! Acts are left out, as Fountain's sections are; archived blocks too.
-//! Locked pages keep their numbers (see [`fountain::page_starts`]), and the
-//! lines of beats revised since are starred in the right margin.
+//! Locked pages keep their numbers, as scenes do, printed on both sides; the
+//! lines of beats revised since are starred in the right margin, on a page
+//! in the colour of the revision.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use crate::fountain;
 use crate::model::Story;
+use crate::page::{self, Row};
 
 /// An A4 page, in points.
 const WIDTH: f32 = 595.28;
@@ -43,40 +44,61 @@ fn x(class: &str, text: &str) -> f32 {
     }
 }
 
-/// A line of a page: where it starts, its text, empty for a blank line,
-/// whether it is of a revised beat, and whether the speaker says it.
-type Line = (f32, String, bool, bool);
+/// Something printed on a page.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    /// The row it is on, from the top, and where it starts.
+    pub row: usize,
+    pub x: f32,
+    pub text: String,
+    /// Whether it is of a revised beat.
+    pub revised: bool,
+    /// Whether the speaker says it.
+    pub said: bool,
+}
 
 /// The script's pages, each its number and its lines from the top, those
 /// of the beats `revised` marked, those `speaker` says too.
 pub fn pages(story: &Story, revised: &HashSet<u64>, speaker: Option<&str>) -> Vec<(String, Vec<Line>)> {
-    let blocks = fountain::blocks(story);
-    let locked = story.lock.as_ref().map_or(&[][..], |l| &l.pages);
-    let starts: HashMap<u64, String> = fountain::page_starts(blocks.iter().copied(), locked).into_iter().collect();
-    let mut pages = vec![("1".to_string(), Vec::new())];
-    for (id, _, heading) in blocks {
-        if let Some(n) = starts.get(&id) {
-            pages.push((n.clone(), Vec::new()));
+    let speaks = |class: &str, text: &str, now: bool| match class {
+        "character" => speaker.is_some_and(|s| fountain::cue(text) == s),
+        "parenthetical" | "dialogue" => now,
+        _ => false,
+    };
+    let page = |(number, rows): (String, Vec<(u64, Row)>)| {
+        let (mut said, mut beside) = (false, false);
+        let mut out = Vec::new();
+        for (i, (id, row)) in rows.into_iter().enumerate() {
+            let mut print = |x: f32, text: String, said: bool| {
+                if !text.is_empty() {
+                    out.push(Line { row: i, x, text, revised: revised.contains(&id), said });
+                }
+            };
+            said = speaks(row.class, &row.text, said);
+            if let Some((class, text)) = row.right {
+                beside = speaks(class, &text, beside);
+                print(LEFT + inset(row.class), row.text, said);
+                print(LEFT + 32.0 * CHAR + inset(class), text, beside);
+                continue;
+            }
+            if let Some(n) = row.number {
+                print(LEFT - (n.chars().count() + 2) as f32 * CHAR, n.clone(), false);
+                print(LEFT + 61.0 * CHAR, n, false);
+            }
+            print(x(row.class, &row.text), row.text, said);
         }
-        let page = &mut pages.last_mut().expect("there is a page").1;
-        let mark = revised.contains(&id);
-        let Some(node) = story.find(id) else { continue };
-        if heading {
-            page.push((LEFT, node.title.trim().to_uppercase(), mark, false));
-        } else {
-            let mut speaks = false;
-            page.extend(fountain::set(&node.text).into_iter().map(|(class, line)| {
-                speaks = match class {
-                    "character" => speaker.is_some_and(|s| fountain::cue(&line) == s),
-                    "parenthetical" | "dialogue" => speaks,
-                    _ => false,
-                };
-                (x(class, &line), line, mark, speaks)
-            }));
-        }
-        page.push((LEFT, String::new(), false, false));
+        (number, out)
+    };
+    page::pages(story).into_iter().map(page).collect()
+}
+
+/// How far into its column a line of a dual dialogue starts.
+fn inset(class: &str) -> f32 {
+    match class {
+        "character" => 9.0 * CHAR,
+        "parenthetical" => 4.0 * CHAR,
+        _ => 0.0,
     }
-    pages
 }
 
 /// `c` in WinAnsiEncoding, the encoding of the built-in fonts: Latin-1,
@@ -115,9 +137,12 @@ fn string(text: &str) -> Vec<u8> {
 }
 
 /// The drawing of a page: each line of text at `(x, y)`, over a yellow band
-/// for those `lit`.
-fn content(lines: &[(f32, f32, String)], lit: &[(f32, f32, usize)]) -> Vec<u8> {
+/// for those `lit`, on `paper` when it has a colour.
+fn content(lines: &[(f32, f32, String)], lit: &[(f32, f32, usize)], paper: Option<[f32; 3]>) -> Vec<u8> {
     let mut out = Vec::new();
+    if let Some([r, g, b]) = paper {
+        out.extend(format!("{r} {g} {b} rg 0 0 {WIDTH} {HEIGHT} re f\n").as_bytes());
+    }
     for (x, y, chars) in lit {
         let width = *chars as f32 * CHAR + 4.0;
         out.extend(format!("1 0.93 0.45 rg {:.2} {:.2} {width:.2} {LINE} re f\n", x - 2.0, y - 3.0).as_bytes());
@@ -138,21 +163,34 @@ fn content(lines: &[(f32, f32, String)], lit: &[(f32, f32, usize)]) -> Vec<u8> {
 pub fn pdf(story: &Story, subtitle: &str, revised: &HashSet<u64>, speaker: Option<&str>) -> Vec<u8> {
     let centered = |text: &str, y: f32| ((WIDTH - text.chars().count() as f32 * CHAR) / 2.0, y, text.to_string());
     let title = story.title.trim().to_uppercase();
-    let mut drawn =
-        vec![content(&[centered(&title, HEIGHT * 0.6), centered(subtitle, HEIGHT * 0.6 - 3.0 * LINE)], &[])];
+    let mut front = vec![centered(&title, HEIGHT * 0.6)];
+    let author = story.author.trim();
+    if !author.is_empty() {
+        front.push(centered("Écrit par", HEIGHT * 0.6 - 3.0 * LINE));
+        front.push(centered(author, HEIGHT * 0.6 - 5.0 * LINE));
+    }
+    front.push(centered(subtitle, HEIGHT * 0.6 - if author.is_empty() { 3.0 } else { 9.0 } * LINE));
+    let contact = story.contact.trim().lines().rev().enumerate();
+    front.extend(contact.map(|(i, l)| (LEFT, 72.0 + i as f32 * LINE, l.trim().to_string())));
+    let mut drawn = vec![content(&front, &[], None)];
+    let revision = story.lock.as_ref().map(|l| l.revision(0));
     for (n, (number, page)) in pages(story, revised, speaker).iter().enumerate() {
-        let mut lines: Vec<(f32, f32, String)> =
-            page.iter().enumerate().map(|(row, l)| (l.0, TOP - row as f32 * LINE, l.1.clone())).collect();
-        let lit = page.iter().enumerate().filter(|(_, l)| l.3 && !l.1.is_empty());
-        let lit: Vec<_> = lit.map(|(row, l)| (l.0, TOP - row as f32 * LINE, l.1.chars().count())).collect();
-        // A revision mark, an inch right of the text.
-        let marks = page.iter().enumerate().filter(|(_, l)| l.2 && !l.1.is_empty());
-        lines.extend(marks.map(|(row, _)| (LEFT + 60.0 * CHAR + 18.0, TOP - row as f32 * LINE, "*".to_string())));
+        let y = |l: &Line| TOP - l.row as f32 * LINE;
+        let mut lines: Vec<(f32, f32, String)> = page.iter().map(|l| (l.x, y(l), l.text.clone())).collect();
+        let lit: Vec<_> = page.iter().filter(|l| l.said).map(|l| (l.x, y(l), l.text.chars().count())).collect();
+        // A revision mark right of the text, one a row.
+        let mut starred: Vec<&Line> = page.iter().filter(|l| l.revised).collect();
+        starred.dedup_by_key(|l| l.row);
+        lines.extend(starred.iter().map(|l| (LEFT + 65.0 * CHAR, y(l), "*".to_string())));
+        let revision = revision.filter(|_| !starred.is_empty());
+        if let Some((name, _)) = revision {
+            lines.push((LEFT, HEIGHT - 45.0, format!("Révision {name}")));
+        }
         if n > 0 {
             let number = format!("{number}.");
             lines.push((WIDTH - 72.0 - number.len() as f32 * CHAR, HEIGHT - 36.0 - 9.0, number));
         }
-        drawn.push(content(&lines, &lit));
+        drawn.push(content(&lines, &lit, revision.map(|r| r.1)));
     }
 
     // Objects: 1 the catalog, 2 the page tree, 3 the font, then for each
@@ -224,7 +262,7 @@ mod tests {
     fn lines_go_to_their_column_without_signs_and_in_winansi() {
         let story = Story::from_fountain("INT. QUAI - NUIT\n\nLéa voit le @phare.\n\nANNE\n(bas)\nŒuvre « là ».", true);
         let page: Vec<(f32, String)> =
-            pages(&story, &HashSet::new(), None)[0].1.iter().map(|l| (l.0, l.1.clone())).collect();
+            pages(&story, &HashSet::new(), None)[0].1.iter().map(|l| (l.x, l.text.clone())).collect();
         assert_eq!(page[0], (LEFT, "INT. QUAI - NUIT".into()));
         assert!(page.contains(&(LEFT, "Léa voit le phare.".into())));
         assert!(page.contains(&(266.4, "ANNE".into())));
@@ -238,12 +276,12 @@ mod tests {
         let beat = story.acts[0].children[0].children[0].id;
         let revised = HashSet::from([beat]);
         let marked = pages(&story, &revised, None);
-        let starred = marked[0].1.iter().filter(|l| l.2 && !l.1.is_empty()).count();
+        let starred = marked[0].1.iter().filter(|l| l.revised).count();
         assert_eq!(starred, crate::fountain::set(&story.find(beat).unwrap().text).len());
         assert!(count(&pdf(&story, "", &revised, None), b"(*) Tj") == starred);
         // Locked on a page 7 that opens with the second scene.
         let second = story.acts[0].children[1].id;
-        story.lock = Some(crate::model::Lock { version: 1, pages: vec![(second, 7)] });
+        story.lock = Some(crate::model::Lock { version: 1, pages: vec![(second, 7)], ..Default::default() });
         let numbers: Vec<String> = pages(&story, &HashSet::new(), None).into_iter().map(|p| p.0).collect();
         assert_eq!(numbers[1], "7");
     }
@@ -251,10 +289,37 @@ mod tests {
     #[test]
     fn a_speaker_has_their_speeches_highlighted_and_no_one_elses() {
         let story = Story::from_fountain("INT. QUAI\n\nANNE (V.O.)\n(bas)\nViens.\n\nLÉA\nNon.\n\nElle sort.", false);
-        let lit: Vec<String> =
-            pages(&story, &HashSet::new(), Some("ANNE")).remove(0).1.into_iter().filter(|l| l.3).map(|l| l.1).collect();
+        let lit: Vec<String> = pages(&story, &HashSet::new(), Some("ANNE"))
+            .remove(0)
+            .1
+            .into_iter()
+            .filter(|l| l.said)
+            .map(|l| l.text)
+            .collect();
         assert_eq!(lit, ["ANNE (V.O.)", "(bas)", "Viens."]);
         assert_eq!(count(&pdf(&story, "", &HashSet::new(), Some("ANNE")), b" re f"), 3);
         assert_eq!(count(&pdf(&story, "", &HashSet::new(), None), b" re f"), 0);
+    }
+
+    #[test]
+    fn the_title_page_says_who_and_a_revision_has_its_colour() {
+        let mut story =
+            Story::from_fountain("Title: A\nAuthor: Léa\nContact:\n    12, rue B\n    l@b.fr\n\nINT. A\n\na", true);
+        let beat = HashSet::from([story.acts[0].children[0].children[0].id]);
+        let file = pdf(&story, "v1", &beat, None);
+        assert!(count(&file, &string("Léa")) == 1 && count(&file, b"(l@b.fr)") == 1 && count(&file, b"rg 0 0") == 0);
+        story.lock = Some(crate::model::Lock { scenes: story.numbered(), round: 1, ..Default::default() });
+        let file = pdf(&story, "v1", &beat, None);
+        assert_eq!((count(&file, &string("Révision rose")), count(&file, b"1 0.88 0.92 rg 0 0")), (1, 1));
+        assert_eq!(count(&file, b"(1) Tj"), 2);
+    }
+
+    #[test]
+    fn who_speaks_at_once_is_highlighted_alone() {
+        let story = Story::from_fountain("INT. A\n\nANNE\nOui.\n\nLÉA ^\nNon.", true);
+        let page = pages(&story, &HashSet::new(), Some("LÉA")).remove(0).1;
+        let said: Vec<_> = page.iter().filter(|l| l.said).map(|l| (l.row, l.text.as_str())).collect();
+        assert_eq!(said, [(2, "LÉA"), (3, "Non.")]);
+        assert_eq!(page.iter().filter(|l| l.row == 3).count(), 2);
     }
 }

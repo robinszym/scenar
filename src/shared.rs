@@ -5,7 +5,8 @@
 //! root map `nodes` from each block's id to its fields: `level` (0 for an
 //! act, 1 a scene, 2 a beat), `parent` (the parent's id, empty for an act),
 //! `rank` (see [`crate::rank`]), `archived`, the texts `title` and `text`,
-//! and for a variant `of`, `name` and `hidden` (see [`crate::model`]).
+//! for a variant `of`, `name` and `hidden`, for a scene `summary` and `color`
+//! (see [`crate::model`]).
 //!
 //! A block's place, its parent and rank, is a register that the last writer
 //! wins: a block two people move at once lands in one place, never two, and
@@ -21,7 +22,8 @@
 //!
 //! The branches are the root map `branches`, from each one's id to its
 //! `name` and `picks`, the ids of its variants joined by commas. The root
-//! map `meta` holds `lock`, the locked pages as JSON, if they are.
+//! map `meta` holds `lock`, the locked pages as JSON, if they are, and
+//! `author` and `contact`, for the title page.
 
 use std::collections::{HashMap, HashSet};
 
@@ -110,6 +112,8 @@ struct Entry {
     of: Option<u64>,
     name: String,
     hidden: bool,
+    summary: String,
+    color: String,
 }
 
 impl Default for Shared {
@@ -194,6 +198,8 @@ impl Shared {
                     of: e.of,
                     name: e.name.clone(),
                     hidden: e.hidden,
+                    summary: e.summary.clone(),
+                    color: e.color.clone(),
                     children: if level < 2 { build(below, Some(e.id), level + 1) } else { Vec::new() },
                 })
                 .collect()
@@ -227,7 +233,9 @@ impl Shared {
         };
         let lock = meta("lock").and_then(|s| serde_json::from_str(&s).ok());
         let mirrors = meta("mirrors").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        Story { format: FORMAT, title: self.title.get_string(&txn), acts, reviews, branches, lock, mirrors }
+        let title = self.title.get_string(&txn);
+        let (author, contact) = (meta("author").unwrap_or_default(), meta("contact").unwrap_or_default());
+        Story { format: FORMAT, title, author, contact, acts, reviews, branches, lock, mirrors }
     }
 
     /// Makes the document hold `story`, by the fewest changes: blocks gone
@@ -290,8 +298,12 @@ impl Shared {
             if was.of != n.of {
                 map.insert(&mut txn, "of", n.of.map_or_else(String::new, |o| o.to_string()));
             }
-            if was.name != n.name {
-                map.insert(&mut txn, "name", n.name.clone());
+            for (key, was, now) in
+                [("name", was.name, &n.name), ("summary", was.summary, &n.summary), ("color", was.color, &n.color)]
+            {
+                if was != *now {
+                    map.insert(&mut txn, key, now.clone());
+                }
             }
         }
         // Siblings, list by list: the longest run already in order keeps its
@@ -379,7 +391,9 @@ impl Shared {
         let lock = story.lock.as_ref().map(|l| serde_json::to_string(l).expect("a lock serializes"));
         let mirrors =
             (!story.mirrors.is_empty()).then(|| serde_json::to_string(&story.mirrors).expect("pairs serialize"));
-        for (key, now) in [("lock", lock), ("mirrors", mirrors)] {
+        let line = |s: &String| (!s.is_empty()).then(|| s.clone());
+        let (author, contact) = (line(&story.author), line(&story.contact));
+        for (key, now) in [("lock", lock), ("mirrors", mirrors), ("author", author), ("contact", contact)] {
             let was = match self.meta.get(&txn, key) {
                 Some(Out::Any(yrs::Any::String(s))) => Some(s.to_string()),
                 _ => None,
@@ -487,6 +501,8 @@ fn entry<T: ReadTxn>(txn: &T, id: u64, map: &MapRef) -> Entry {
         of: string("of").parse().ok(),
         name: string("name"),
         hidden: flag(txn, map, "hidden"),
+        summary: string("summary"),
+        color: string("color"),
     }
 }
 
@@ -647,7 +663,7 @@ mod tests {
         let scene = story.acts[0].children[0].id;
         let v = story.add_variant(scene).unwrap();
         story.branches.push(Branch { id: 9, name: "Fin sombre".into(), picks: vec![v] });
-        story.lock = Some(crate::model::Lock { version: 2, pages: vec![(v, 3)] });
+        story.lock = Some(crate::model::Lock { version: 2, pages: vec![(v, 3)], ..Default::default() });
         story.mirrors = vec![(scene, v)];
         let (a, b) = pair(&story);
         assert_eq!(a.read(), story);
@@ -883,5 +899,19 @@ mod tests {
         exchange(&a, &b);
         assert_eq!(a.read(), b.read());
         assert!(a.read().find(scene).is_none());
+    }
+
+    #[test]
+    fn the_title_page_and_a_scenes_summary_are_shared() {
+        let (a, b) = pair(&crate::example::kerlaz());
+        let mut story = a.read();
+        (story.author, story.contact) = ("Anne".into(), "12, rue B\na@b.fr".into());
+        let scene = &mut story.acts[0].children[0];
+        (scene.summary, scene.color) = ("Elle part.".into(), crate::model::COLORS[1].into());
+        b.apply(&a.write(&story).unwrap()).unwrap();
+        assert_eq!(b.read(), story);
+        story.contact.clear();
+        a.write(&story);
+        assert_eq!(a.read(), story);
     }
 }

@@ -33,6 +33,32 @@ pub fn Timeline() -> impl IntoView {
     }
 }
 
+/// The colour of a scene, to tell a thread of the story from another: a
+/// click takes the next.
+fn color(st: State, id: u64) -> impl IntoView {
+    let now = move || st.scene_color(id);
+    let next = move |ev: web_sys::MouseEvent| {
+        ev.stop_propagation();
+        st.edit(|s| s.next_color(id));
+    };
+    view! {
+        <button class="dot" class:none=move || now().is_none() disabled=st.reader title="Changer la couleur" aria-label="Changer la couleur"
+            style=move || now().map(|c| format!("--c: {c}")) on:click=next></button>
+    }
+}
+
+/// What happens in a scene, in a line.
+fn summary(st: State, id: u64) -> impl IntoView {
+    let now = move || st.story.with(|s| s.find(id).map(|n| n.summary.clone()).unwrap_or_default());
+    view! {
+        <input class="summary" class:none=move || now().is_empty() aria-label="Résumé" placeholder="Résumé en une ligne" autocomplete="off"
+            prop:readOnly=st.reader prop:value=now
+            on:click=move |ev| if !st.reader { ev.stop_propagation() }
+            on:keydown=|ev| if ev.key() == "Enter" { _ = event_target::<web_sys::HtmlElement>(&ev).blur() }
+            on:change=move |ev| st.edit(|s| s.set_summary(id, event_target_value(&ev).trim()))/>
+    }
+}
+
 /// Whether what is written is on the server, always in view, in the footer.
 pub fn saved(st: State) -> impl IntoView {
     let state = move || {
@@ -333,7 +359,8 @@ fn row(st: State, n: Live) -> impl IntoView {
             on:drop=move |ev| dnd::drop(st, &ev)
             on:dragend=move |_| dnd::end(st)
         >
-            <span class="label">{number}{label}</span>
+            {(!act).then(|| color(st, id))}
+            <span class="label">{number}{label}{(!act).then(|| summary(st, id))}</span>
             {more(st, id)}
         </div>
     }

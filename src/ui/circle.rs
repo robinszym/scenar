@@ -141,7 +141,7 @@ pub fn Circle() -> impl IntoView {
         }
         Some(_) => linking.set(None),
         None => {
-            st.circle.set(false);
+            st.over.set(None);
             st.reveal(id);
         }
     };

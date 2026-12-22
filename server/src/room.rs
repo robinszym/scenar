@@ -356,7 +356,7 @@ mod tests {
         let reader = Shared::default();
         reader.apply(&server.encode()).unwrap();
         let mut unlocked = reader.read();
-        unlocked.lock = Some(scenar::model::Lock { version: 1, pages: vec![] });
+        unlocked.lock = Some(scenar::model::Lock { version: 1, ..Default::default() });
         assert!(!room.only_comments(&reader.write(&unlocked).unwrap()), "nor the lock");
     }
 }

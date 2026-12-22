@@ -70,15 +70,7 @@ pub fn kerlaz() -> Story {
             node("La marée", false, scenes)
         },
     ];
-    Story {
-        format: FORMAT,
-        title: "Le Phare de Kerlaz".into(),
-        acts,
-        reviews: Vec::new(),
-        branches: Vec::new(),
-        lock: None,
-        mirrors: Vec::new(),
-    }
+    Story { format: FORMAT, title: "Le Phare de Kerlaz".into(), acts, ..Story::default() }
 }
 
 #[cfg(test)]

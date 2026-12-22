@@ -3,7 +3,9 @@
 
 use leptos::prelude::*;
 use scenar::engine::{self, Analysis, Position};
-use scenar::model::{Level, Live, Side, Story};
+use scenar::model::{Level, Live, Lock, Numbered, Side, Story};
+use scenar::page::Break;
+use scenar::replace::Rewritten;
 use scenar::shared::{Field, Shared, Splice};
 
 use crate::link::{self, Peer, Sync, Version};
@@ -23,6 +25,15 @@ pub enum Popup {
     Account,
 }
 
+/// What shows in place of the script.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Over {
+    /// The scenes as a circle.
+    Circle,
+    /// Who and what is in each scene.
+    Table,
+}
+
 /// The tabs of the panel, each in one of the menu's four groups.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
@@ -31,6 +42,7 @@ pub enum Tab {
     Elements,
     Cast,
     Length,
+    Find,
     Reviews,
     /// What to put right before sending the script.
     Check,
@@ -51,6 +63,7 @@ impl Tab {
             Tab::Elements => "Éléments",
             Tab::Cast => "Personnages",
             Tab::Length => "Durée",
+            Tab::Find => "Chercher",
             Tab::Reviews => "Commentaires",
             Tab::Check => "Vérifier",
             Tab::Share => "Partager",
@@ -67,7 +80,7 @@ impl Tab {
     /// What a reader of a review link may open: reading and commenting,
     /// never writing, versions or files but the export.
     pub fn for_reader(self) -> bool {
-        matches!(self, Tab::Elements | Tab::Cast | Tab::Length | Tab::Reviews | Tab::Export)
+        matches!(self, Tab::Elements | Tab::Cast | Tab::Length | Tab::Find | Tab::Reviews | Tab::Export)
     }
 
     pub fn group(self) -> Group {
@@ -103,7 +116,7 @@ impl Group {
 
     pub fn tabs(self) -> &'static [Tab] {
         match self {
-            Group::Write => &[Tab::Insert, Tab::Elements, Tab::Cast, Tab::Length],
+            Group::Write => &[Tab::Insert, Tab::Elements, Tab::Cast, Tab::Length, Tab::Find],
             Group::Review => &[Tab::Reviews, Tab::Check, Tab::Share],
             Group::Versions => &[Tab::History, Tab::Branches, Tab::Pages, Tab::Settings],
             Group::File => &[Tab::Open, Tab::Export, Tab::Mine],
@@ -189,8 +202,16 @@ pub struct State {
     pub tab: RwSignal<Tab>,
     /// The version open in place of the draft, read only; `None`: the draft.
     pub open_version: RwSignal<Option<u32>>,
-    /// The scenes shown as a circle in place of the script.
-    pub circle: RwSignal<bool>,
+    /// What shows in place of the script, if anything.
+    pub over: RwSignal<Option<Over>>,
+    /// The words looked for, and whether they are whole ones.
+    pub find: RwSignal<(String, bool)>,
+    /// What the last replacement did, to undo it.
+    pub rewritten: RwSignal<Option<(String, Vec<Rewritten>)>>,
+    /// The block being read aloud, and the count of readings started or
+    /// stopped, so that one stopped says no more.
+    pub aloud: RwSignal<Option<u64>>,
+    pub reading_turn: StoredValue<u32>,
     /// Whether the drawers are out: the menu on the left, the panel on the
     /// right. They open over the page, which never moves.
     pub menu: RwSignal<bool>,
@@ -207,8 +228,10 @@ pub struct State {
     pub live: Memo<Vec<Live>>,
     /// The living beats, in the order the engine numbers them.
     pub beats: Memo<Vec<u64>>,
-    /// The blocks that open a page of the screenplay, with its number.
-    pub pages: Memo<Vec<(u64, String)>>,
+    /// Where the pages of the screenplay start.
+    pub pages: Memo<Vec<Break>>,
+    /// The scenes' numbers, once they are locked.
+    pub numbers: Memo<Vec<Numbered>>,
     pub analysis: Memo<Analysis>,
     /// The selection: the selected block if it lives, else the first
     /// scene, then the blocks that hold it, up to its act.
@@ -247,12 +270,8 @@ impl State {
         let live = Memo::new(move |_| story.with(Story::live));
         let beats: Memo<Vec<u64>> =
             Memo::new(move |_| live.with(|l| l.iter().filter(|n| n.level == Level::Beat).map(|n| n.id).collect()));
-        let pages = Memo::new(move |_| {
-            story.with(|s| {
-                let locked = s.lock.as_ref().map_or(&[][..], |l| &l.pages);
-                scenar::fountain::page_starts(scenar::fountain::blocks(s), locked)
-            })
-        });
+        let pages = Memo::new(move |_| story.with(scenar::page::starts));
+        let numbers = Memo::new(move |_| story.with(Story::scene_numbers));
         let analysis = Memo::new(move |_| {
             story.with(|s| {
                 beats.with(|b| engine::analyze(b.iter().map(|&id| s.find(id).map_or("", |n| n.text.as_str()))))
@@ -318,7 +337,11 @@ impl State {
             // A reader lands on the comments, the panel out: that is what they came for.
             tab: RwSignal::new(reopen.get_untracked().unwrap_or(if reader { Tab::Reviews } else { Tab::Elements })),
             open_version: RwSignal::new(None),
-            circle: RwSignal::new(false),
+            over: RwSignal::new(None),
+            find: RwSignal::new((String::new(), true)),
+            rewritten: RwSignal::new(None),
+            aloud: RwSignal::new(None),
+            reading_turn: StoredValue::new(0),
             menu: RwSignal::new(storage::shown("menu")),
             panel: RwSignal::new(reader || storage::shown("panel")),
             drafting: RwSignal::new(None),
@@ -329,6 +352,7 @@ impl State {
             live,
             beats,
             pages,
+            numbers,
             analysis,
             path,
             lit,
@@ -503,16 +527,61 @@ impl State {
         n
     }
 
-    /// Locks the pages as they are numbered now, keeping a version to mark
-    /// revisions against.
+    /// Locks the pages and the scenes as they are numbered now, keeping a
+    /// version to mark revisions against.
     pub fn lock_pages(&self) {
         let (Some(id), st) = (self.link, *self) else { return };
         leptos::task::spawn_local(async move {
-            let Some(version) = st.keep_version(id, "Pages verrouillées").await else { return };
-            let pages = st.pages.get_untracked().into_iter().filter_map(|(b, n)| Some((b, n.parse().ok()?))).collect();
-            st.edit(|s| s.lock = Some(scenar::model::Lock { version, pages }));
+            let Some(version) = st.keep_version(id, "Numéros figés").await else { return };
+            let pages = st.pages.get_untracked().into_iter().filter(|b| b.row == 0);
+            let pages = pages.filter_map(|b| Some((b.block, b.number.parse().ok()?))).collect();
+            st.edit(|s| s.lock = Some(Lock { version, pages, scenes: s.numbered(), round: 0 }));
             st.load_versions(true);
         });
+    }
+
+    /// Ends the revision being written: what changes from now on is of the
+    /// next, in its colour.
+    pub fn next_revision(&self) {
+        let (Some(id), st) = (self.link, *self) else { return };
+        let Some(name) = st.story.with_untracked(|s| s.lock.as_ref().map(|l| l.revision(0).0)) else { return };
+        leptos::task::spawn_local(async move {
+            let Some(version) = st.keep_version(id, &format!("Révision {name}")).await else { return };
+            st.edit(|s| {
+                if let Some(l) = &mut s.lock {
+                    (l.version, l.round) = (version, l.round + 1);
+                }
+            });
+            st.load_versions(true);
+        });
+    }
+
+    /// Rewrites texts across the story, and remembers how to undo it.
+    pub fn rewrite(&self, what: String, how: impl FnOnce(&mut Story) -> Vec<Rewritten>) {
+        let done = self.edit(how);
+        if !done.is_empty() {
+            self.rewritten.set(Some((what, done)));
+        }
+    }
+
+    /// Undoes the last replacement.
+    pub fn put_back(&self) {
+        let Some((_, done)) = self.rewritten.get_untracked() else { return };
+        let left = self.edit(|s| s.put_back(&done));
+        self.rewritten.set(None);
+        if left > 0 {
+            storage::alert(&format!("Annulé, sauf {left} texte(s) modifié(s) depuis : ils restent tels quels."));
+        }
+    }
+
+    /// The bytes, in the beat `id`, of the words looked for, while the
+    /// Chercher tab is open.
+    pub fn found(&self, id: u64) -> Vec<std::ops::Range<usize>> {
+        if self.tab.get() != Tab::Find || !self.panel.get() {
+            return Vec::new();
+        }
+        let (words, whole) = self.find.get();
+        self.story.with(|s| s.find(id).map(|n| scenar::replace::find(&n.text, &words, whole)).unwrap_or_default())
     }
 
     /// Downloads the script as a PDF; with locked pages, the beats revised
@@ -655,6 +724,11 @@ impl State {
                 Err(e) => storage::alert(&format!("La version alternative n'a pas pu être créée : {e}.")),
             }
         });
+    }
+
+    /// The colour of the scene `id`, if it has one of those there are.
+    pub fn scene_color(&self, id: u64) -> Option<&'static str> {
+        self.story.with(|s| s.find(id).and_then(|n| scenar::model::COLORS.into_iter().find(|c| *c == n.color)))
     }
 
     /// The living block `id`.

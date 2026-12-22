@@ -26,6 +26,7 @@ web-sys = { version = "0.3", features = [
   "MediaQueryList", "Storage", "Url", "Window", "Document", "ScrollIntoViewOptions",
   "ScrollBehavior", "ScrollLogicalPosition", "WheelEvent", "DomTokenList", "KeyboardEvent", "FocusEvent",
   "HtmlTextAreaElement", "History", "Node", "NodeList", "Location", "WebSocket", "BinaryType", "MessageEvent", "CloseEvent",
+  "SpeechSynthesis", "SpeechSynthesisUtterance", "SpeechSynthesisVoice",
   "Request", "RequestInit", "Response", "HtmlDocument", "Navigator",
 ] }
 

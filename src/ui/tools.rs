@@ -13,7 +13,7 @@ use wasm_bindgen::JsCast;
 
 use super::field::Editable;
 use super::typing::Typing;
-use crate::state::State;
+use crate::state::{Over, State};
 use crate::storage;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -297,7 +297,15 @@ pub fn Cast() -> impl IntoView {
         if cast.is_empty() {
             return view! { <p class="empty">"Personne ne parle encore."</p> }.into_any();
         }
-        cast.into_iter()
+        let table = view! {
+            <div class="actions">
+                <button class="btn" title="Qui est dans chaque scène" on:click=move |_| st.over.set(Some(Over::Table))>
+                    "Tableau par scène"
+                </button>
+            </div>
+        };
+        let rows = cast
+            .into_iter()
             .map(|(name, lines, scenes)| {
                 let (who, next) = (name.clone(), name.clone());
                 let on = {
@@ -324,8 +332,8 @@ pub fn Cast() -> impl IntoView {
                     </div>
                 }
             })
-            .collect_view()
-            .into_any()
+            .collect_view();
+        view! { {table} {rows} }.into_any()
     }
 }
 
@@ -404,6 +412,11 @@ pub fn Length() -> impl IntoView {
     };
     view! {
         {summary}
+        <div class="actions">
+            <button class="btn" title="À voix haute, depuis la scène où tu es" on:click=move |_| super::aloud::read(st, None)>
+                "Écouter la scène et la suite"
+            </button>
+        </div>
         <ul class="lengths">{rows}</ul>
     }
 }

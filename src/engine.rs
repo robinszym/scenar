@@ -312,6 +312,18 @@ pub fn plain(text: &str) -> String {
     out + &text[at..]
 }
 
+/// `text` with `aliases` in its first tag of the element `of`, a key, and
+/// in no other; `None` if it does not tag it.
+pub fn with_aliases(text: &str, of: &str, aliases: &[String]) -> Option<String> {
+    let tags: Vec<Marker> = markers(text).into_iter().filter(|m| key(&m.name).join(" ") == of).collect();
+    let mut out = text.to_string();
+    for (i, m) in tags.iter().enumerate().rev() {
+        let list = if i == 0 && !aliases.is_empty() { format!("({})", aliases.join(", ")) } else { String::new() };
+        out.replace_range(m.at.end..m.span.end, &list);
+    }
+    (!tags.is_empty()).then_some(out)
+}
+
 /// Where `text` holds its tags: each element's name as `"name"`, and what
 /// [`plain`] drops, its sign, type and aliases, as `"sign"`.
 pub fn marks(text: &str) -> Vec<(Range<usize>, &'static str)> {
@@ -496,5 +508,15 @@ mod tests {
             names,
             [("lettre".into(), Kind::Tagged), ("pistolet".into(), Kind::Tagged), ("lettre".into(), Kind::Mention)]
         );
+    }
+
+    #[test]
+    fn other_names_go_to_the_first_tag_alone() {
+        let text = "La @objet:clé(sésame) brille. @clé(clef) !";
+        let with = |a: &[&str]| with_aliases(text, "clé", &a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(with(&["clé dorée", "clef"]).unwrap(), "La @objet:clé(clé dorée, clef) brille. @clé !");
+        assert_eq!(with(&[]).unwrap(), "La @objet:clé brille. @clé !");
+        assert_eq!(with_aliases(text, "phare", &[]), None);
+        assert_eq!(analyze(["@clé(clé dorée)", "Une clé dorée."]).elements[0].occurrences.len(), 2);
     }
 }
