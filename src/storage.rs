@@ -184,6 +184,17 @@ pub fn go(path: &str) {
 }
 
 /// Whether the dark theme was chosen, or else is the system's.
+/// Whether the drawer `key` was left open in this browser.
+pub fn shown(key: &str) -> bool {
+    local().and_then(|s| s.get_item(&format!("scenar.{key}")).ok().flatten()).as_deref() == Some("1")
+}
+
+pub fn set_shown(key: &str, open: bool) {
+    if let Some(s) = local() {
+        let _ = s.set_item(&format!("scenar.{key}"), if open { "1" } else { "0" });
+    }
+}
+
 pub fn dark() -> bool {
     match local().and_then(|s| s.get_item(THEME_KEY).ok().flatten()).as_deref() {
         Some(theme) => theme == "dark",

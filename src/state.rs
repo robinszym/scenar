@@ -297,8 +297,8 @@ impl State {
             tab: RwSignal::new(Tab::Elements),
             open_version: RwSignal::new(None),
             circle: RwSignal::new(false),
-            menu: RwSignal::new(false),
-            panel: RwSignal::new(false),
+            menu: RwSignal::new(storage::shown("menu")),
+            panel: RwSignal::new(storage::shown("panel")),
             drafting: RwSignal::new(None),
             active: RwSignal::new(None),
             dark,
@@ -625,8 +625,6 @@ impl State {
     pub fn show_tab(&self, tab: Tab) {
         self.tab.set(tab);
         self.panel.set(true);
-        // The two drawers together would hide the script.
-        self.menu.set(false);
     }
 
     pub fn close_popup(&self) {

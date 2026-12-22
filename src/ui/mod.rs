@@ -50,6 +50,8 @@ fn more(st: State, id: u64) -> impl IntoView {
 pub fn App() -> impl IntoView {
     let st = State::new();
     provide_context(st);
+    Effect::new(move |_| storage::set_shown("menu", st.menu.get()));
+    Effect::new(move |_| storage::set_shown("panel", st.panel.get()));
     let _escape = window_event_listener(leptos::ev::keydown, move |ev| {
         if ev.key() == "Escape" {
             // The nearest first: a popup, then the panel, then the menu.

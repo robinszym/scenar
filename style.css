@@ -62,21 +62,30 @@ input:focus, textarea:focus { outline: none; }
    never moves for them. */
 .app {
   height: 100vh; height: 100dvh; display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
-  grid-template-areas: "topbar" "frieze" "script" "footer";
+  grid-template-areas: "topbar topbar topbar" "frieze frieze frieze" "side script panel" "footer footer footer";
+  --side-w: 0px;
 }
 .topbar { grid-area: topbar; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .topbar > :first-child { justify-self: start; }
 .topbar .end { justify-self: end; display: flex; align-items: center; gap: 12px; }
 .burger { font-size: 1.2em; line-height: 1; min-width: 24px; padding: 4px 2px; }
-.side, .panel { position: fixed; top: 0; bottom: 0; z-index: 30; overflow: auto; background: var(--side); box-shadow: 0 0 24px rgb(0 0 0 / 0.12); transition: transform 0.18s ease; }
-.side { left: 0; width: min(300px, 85vw); padding: 44px 20px 28px; border-right: 1px solid var(--line); display: flex; flex-direction: column; transform: translateX(-105%); }
-.panel { right: 0; width: min(440px, 92vw); padding: 44px 24px 28px; border-left: 1px solid var(--line); transform: translateX(105%); }
-.app.menu-out .side, .app.panel-out .panel { transform: none; }
+/* The menu and the panel: columns under the frieze, beside the page, never
+   over it; there at once, without a shadow. */
+.side, .panel { position: relative; display: none; min-height: 0; overflow: auto; background: var(--side); }
+.side { grid-area: side; width: 300px; padding: 44px 20px 28px; border-right: 1px solid var(--line); flex-direction: column; }
+.panel { grid-area: panel; width: 440px; padding: 44px 24px 28px; border-left: 1px solid var(--line); }
+.app.menu-out { --side-w: 300px; }
+.app.menu-out .side { display: flex; }
+.app.panel-out .panel { display: block; }
 .close { position: absolute; top: 8px; right: 10px; width: 1.6em; height: 1.6em; border: 0; border-radius: 3px; background: none; color: var(--mute); cursor: pointer; font: inherit; font-size: 1.3em; line-height: 1; }
 .close:hover { background: var(--tint); color: var(--ink); }
-@media (prefers-reduced-motion: reduce) { .side, .panel { transition: none; } }
+/* A phone has no margin: the menu or the panel takes the text's place. */
+@media (max-width: 600px) {
+  .side, .panel { grid-area: script; width: auto; border: 0; z-index: 1; }
+  .panel { z-index: 2; }
+}
 .frieze { grid-area: frieze; }
 .script { grid-area: script; }
 .footer { grid-area: footer; }
@@ -158,7 +167,10 @@ button.scene-cell.sel { background: var(--acc); }
 .pages { height: 100%; overflow: auto; padding: 1.2em 1em 4em 0.4em; font-size: max(11px, min(17px, 100cqi / 43)); }
 /* The text column sits in the middle of the script, as on a screenplay
    page, while the margin on its right keeps room for the notes. */
-.act { border-left: 2px solid transparent; width: fit-content; margin: 0 auto; }
+/* The page stays where it is, in the middle of the window, as long as the
+   columns open beside it leave it room; else it slides to the free side,
+   and short of room even so it shrinks whole (see .pages). */
+.act { --pw: 40.5em; border-left: 2px solid transparent; width: fit-content; margin: 0 0 0 clamp(0px, (100vw - var(--pw)) / 2 - var(--side-w) - 0.4em, 100cqi - 1.4em - var(--pw)); }
 .scene { border-left: 2px solid transparent; margin-left: 4px; }
 .act.sel, .scene.sel { border-left-color: var(--mute); }
 .act-head { display: flex; align-items: center; gap: 0.5em; margin: 2em 0 0.7em calc(3em + 6px); color: var(--acc); font-size: 0.8em; letter-spacing: 0.12em; text-transform: uppercase; break-after: avoid; }
@@ -323,10 +335,6 @@ kbd { font: inherit; font-size: 0.85em; color: var(--mute); text-transform: none
 .panel .heading.group { margin-bottom: 4px; }
 /* The panel: on a wide screen the page slides left, at the same size; on a
    phone it takes the whole screen. */
-.pages { transition: padding-right 0.18s ease; }
-@media (min-width: 1100px) { .app.panel-out .pages { padding-right: calc(min(440px, 92vw) + 1em); } }
-@media (max-width: 600px) { .panel { width: 100vw; } }
-@media (prefers-reduced-motion: reduce) { .pages { transition: none; } }
 .popup.account { padding: 10px 0; }
 .popup.account > .hint, .popup.account > b { display: block; padding: 0 14px; font-size: 0.85em; }
 .popup.account > .hint { color: var(--mute); }
