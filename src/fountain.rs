@@ -125,7 +125,7 @@ fn key(line: &str) -> Option<(&str, &str)> {
 
 /// The heading of a scene, without its scene number: `INT. MAISON - NUIT`,
 /// or any line forced with a leading `.`.
-fn scene_heading(line: &str) -> Option<String> {
+pub(crate) fn scene_heading(line: &str) -> Option<String> {
     let forced = line.strip_prefix('.').filter(|r| !r.starts_with('.') && !r.trim().is_empty());
     let heading = match forced {
         Some(rest) => rest.trim(),

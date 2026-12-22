@@ -17,6 +17,7 @@ mod popup;
 mod script;
 mod timeline;
 mod tools;
+mod typing;
 mod versions;
 
 use leptos::prelude::*;
@@ -50,6 +51,8 @@ fn more(st: State, id: u64) -> impl IntoView {
 pub fn App() -> impl IntoView {
     let st = State::new();
     provide_context(st);
+    let typing = typing::Typing::new();
+    provide_context(typing);
     Effect::new(move |_| storage::set_shown("menu", st.menu.get()));
     Effect::new(move |_| storage::set_shown("panel", st.panel.get()));
     let _escape = window_event_listener(leptos::ev::keydown, move |ev| {
@@ -63,7 +66,7 @@ pub fn App() -> impl IntoView {
                 st.menu.set(false);
             }
         }
-        tools::on_key(st, &ev);
+        tools::on_key(st, typing, &ev);
     });
     let picker = NodeRef::<leptos::html::Input>::new();
     provide_context(Picker(picker));
@@ -121,7 +124,7 @@ pub fn App() -> impl IntoView {
                         }
                     })
                     .collect_view()}
-                <input class="hidden" type="file" accept=".json,application/json,.fountain" node_ref=picker on:change=import/>
+                <input class="hidden" type="file" accept=".json,application/json,.fountain,.fdx" node_ref=picker on:change=import/>
             </nav>
             <frieze::Frieze/>
             <script::Script/>
@@ -162,13 +165,13 @@ fn Open() -> impl IntoView {
             <h3 class="heading">"Autre scénario"</h3>
             <div class="actions">
                 <button class="btn" on:click=move |_| st.reset()>"Nouveau"</button>
-                <button class="btn" title=".fountain ou sauvegarde .json" on:click=move |_| {
+                <button class="btn" title=".fdx de Final Draft, .fountain ou sauvegarde .json" on:click=move |_| {
                     if let Some(p) = picker.get() {
                         p.click();
                     }
                 }>"Importer"</button>
             </div>
-            <label class="option" title="À l'import d'un .fountain">
+            <label class="option" title="À l'import d'un .fdx ou d'un .fountain">
                 <input type="checkbox" prop:checked=storage::per_paragraph()
                     on:change=move |ev| storage::set_per_paragraph(event_target_checked(&ev))/>
                 " Importer un beat par paragraphe (sinon un par scène)"
@@ -184,7 +187,12 @@ fn export(st: State) -> AnyView {
             {panel::to_check(st)}
             <div class="actions">
                 <button class="btn" title="Le scénario au format standard, à envoyer" on:click=move |_| st.export_pdf(None)>"PDF"</button>
-                <button class="btn" title="Pour Highland, Fade In, WriterDuet… Final Draft ne lit pas ce format (⌘⌥E)" on:click=move |_| {
+                <button class="btn" title="Pour Final Draft, et les outils de production qui lisent ce format" on:click=move |_| {
+                    if st.story.with_untracked(storage::export_fdx).is_err() {
+                        storage::alert("L'export a échoué.");
+                    }
+                }>"Final Draft (.fdx)"</button>
+                <button class="btn" title="Pour Highland, Fade In, WriterDuet… (⌘⌥E)" on:click=move |_| {
                     if st.story.with_untracked(storage::export_fountain).is_err() {
                         storage::alert("L'export a échoué.");
                     }

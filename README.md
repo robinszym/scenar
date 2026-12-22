@@ -14,6 +14,8 @@ en temps réel, grâce au CRDT Yrs.
   l'ordre des blocs frères.
 - `src/fountain.rs` : l'import d'un scénario `.fountain` (sections → actes,
   en-têtes de scène → scènes, paragraphes → beats).
+- `src/fdx.rs` : l'export et l'import `.fdx` (Final Draft).
+- `src/typing.rs` : Entrée, Tab et ce qui est proposé pendant la frappe.
 - `src/example.rs` : le scénario d'exemple de la première visite.
 - `src/state.rs`, `src/link.rs`, `src/dnd.rs`, `src/storage.rs`, `src/ui/` :
   la page ; `fonts/` : Courier Prime (OFL).

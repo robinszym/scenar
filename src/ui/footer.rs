@@ -34,6 +34,7 @@ pub fn Footer() -> impl IntoView {
                     n => format!(" · {n} à revoir"),
                 }}
             </button>
+            {super::typing::keys(expect_context())}
             {move || {
                 // Always there on a link the writer keeps: the changes become a version.
                 let first = st.versions.with(Vec::is_empty);

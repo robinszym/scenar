@@ -223,11 +223,40 @@ button.scene-cell.sel { background: var(--acc); }
 .screen > .centered { text-align: center; }
 .screen mark { color: inherit; background: color-mix(in srgb, var(--acc) 30%, transparent); border-radius: 2px; }
 .grow > textarea::placeholder { color: var(--mute); font-style: italic; }
+/* What could finish the line, under it: a sheet of paper laid on the script. */
+.slug { position: relative; }
+.mirror.offering { position: relative; z-index: 5; pointer-events: none; }
+.slug > .offering { position: absolute; left: 4em; top: 100%; }
+.offers { position: absolute; display: block; top: 100%; min-width: 26ch; padding: 0.3em 0; margin: 0.15em 0 1em -0.9em; background: var(--paper); border: 1px solid var(--ink); color: var(--ink); font-weight: 400; pointer-events: auto; scroll-margin: 1em; }
+.grow .offers { top: auto; margin-top: 1.9em; }
+.offer { display: flex; justify-content: space-between; gap: 2em; padding: 0 0.8em; line-height: 1.75; white-space: nowrap; cursor: pointer; }
+.offer:hover { color: var(--acc); }
+.offer.on { background: var(--acc-soft); color: var(--acc); }
+@media (max-width: 600px) {
+  .offers { min-width: 20ch; width: max-content; max-width: 78vw; }
+  .offer { padding: 0.55em 0.9em; line-height: 1.4; white-space: normal; }
+  .slug > .offering { left: 3em; }
+}
+.tool + .hint { margin-top: 1.4em; }
+.scene-title::placeholder { color: var(--mute); font-weight: 400; }
+/* A speech being written stands in its column; its name alone moves out, once left. */
+.grow.speech > textarea, .grow.speech > .mirror { padding-left: 10ch; max-width: 45ch; }
+.grow.naming > textarea { text-transform: uppercase; }
+/* Whoever writes is left to it: comments are at hand under the pointer. */
+@media (hover: hover) { .app:not(.reading) .grow:not(:hover) .comment-here { display: none; } }
+/* The caret never writes against the edge of the screen. */
+.grow > textarea { scroll-margin: 6em 0 9em; }
+/* Nothing to comment on yet. */
+.grow:has(> textarea:placeholder-shown) .comment-here { display: none; }
 .script .btn.add { display: inline-block; margin: 0 0 0 4em; font-size: 0.8em; }
 
 /* The footer */
-.footer { display: flex; justify-content: space-between; gap: 1em; padding: 8px var(--pad); border-top: 1px solid var(--line); color: var(--mute); white-space: nowrap; overflow: hidden; overflow: clip; text-overflow: ellipsis; }
+.footer { display: flex; align-items: baseline; justify-content: space-between; gap: 1em; padding: 8px var(--pad); border-top: 1px solid var(--line); color: var(--mute); white-space: nowrap; overflow: hidden; overflow: clip; text-overflow: ellipsis; }
 .version-now { color: var(--acc); }
+/* What Enter and Tab do where the caret is. */
+.keys { display: flex; gap: 1.8em; overflow: hidden; }
+.keys b { font-weight: 400; color: var(--ink); }
+@media (max-width: 800px) { .keys { display: none; } }
 @media (max-width: 600px) { .version-now .count { display: none; } }
 
 /* The panel, in its column or a popup */

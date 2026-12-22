@@ -380,6 +380,32 @@ impl Story {
         Some(id)
     }
 
+    /// Starts a scene in the middle of another: the bytes `heading` of the
+    /// `beat` become its title, and what comes after, its beats. Returns the
+    /// beat it opens on, new, with what was left of the text.
+    /// shortcut: a comment on that rest stays on the first beat, without its
+    /// passage; move it along if it happens.
+    pub fn scene_from(&mut self, beat: u64, heading: std::ops::Range<usize>) -> Option<u64> {
+        let path = self.path(beat).filter(|p| p.len() == 3)?;
+        let text = self.at(&path).text.clone();
+        let (act, scene) = (self.parent(self.parent(beat)?), self.parent(beat));
+        let list = self.list_mut(&path[..2]);
+        let mut beats = list.split_off(path[2] + 1);
+        let first = Node { text: text[heading.end..].trim_start().into(), ..Node::fresh(Level::Beat) };
+        let id = first.id;
+        beats.insert(0, first);
+        let before = text[..heading.start].trim_end();
+        if before.is_empty() && list[..path[2]].iter().any(Node::counts) {
+            list.pop();
+        } else {
+            list[path[2]].text = before.into();
+        }
+        let new = self.add(act, scene)?;
+        let new = self.find_mut(new)?;
+        (new.title, new.children) = (text[heading].trim().to_uppercase(), beats);
+        Some(id)
+    }
+
     pub fn set_archived(&mut self, id: u64, archived: bool) {
         if let Some(n) = self.find_mut(id) {
             n.archived = archived;
@@ -872,6 +898,25 @@ mod tests {
         assert_eq!(s.add(Some(3), None), None);
         let act = s.add(None, None).unwrap();
         assert_eq!(s.subtree(act).len(), 3);
+    }
+
+    #[test]
+    fn a_heading_typed_in_a_beat_starts_a_scene_with_what_follows() {
+        let mut s = story();
+        s.find_mut(3).unwrap().text = "Un.\n\nint. quai\n\nDeux.".into();
+        let first = s.scene_from(3, 5..14).unwrap();
+        let scene = s.parent(first).unwrap();
+        assert_eq!(children(&s, 1), [2, scene, 5]);
+        assert_eq!((children(&s, 2), children(&s, scene)), (vec![3], vec![first, 4]));
+        assert_eq!(s.find(scene).unwrap().title, "INT. QUAI");
+        assert_eq!((s.find(3).unwrap().text.as_str(), s.find(first).unwrap().text.as_str()), ("Un.", "Deux."));
+        // A beat that held the heading alone goes, unless its scene would be empty.
+        s.find_mut(4).unwrap().text = "ext. port".into();
+        s.scene_from(4, 0..9).unwrap();
+        assert_eq!(children(&s, scene), [first]);
+        s.find_mut(3).unwrap().text = "ext. mer".into();
+        s.scene_from(3, 0..8).unwrap();
+        assert_eq!((children(&s, 2), s.find(3).unwrap().text.as_str()), (vec![3], ""));
     }
 
     #[test]

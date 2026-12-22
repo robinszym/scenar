@@ -11,6 +11,8 @@ use scenar::fountain::{self, LINES_PER_PAGE};
 use scenar::model::Level;
 use wasm_bindgen::JsCast;
 
+use super::field::Editable;
+use super::typing::Typing;
 use crate::state::State;
 use crate::storage;
 
@@ -84,7 +86,7 @@ fn is_mac() -> bool {
 }
 
 /// Runs the tool a key press asks for, if any.
-pub fn on_key(st: State, ev: &web_sys::KeyboardEvent) {
+pub fn on_key(st: State, t: Typing, ev: &web_sys::KeyboardEvent) {
     let held = if is_mac() {
         ev.meta_key() && ev.alt_key() && !ev.ctrl_key()
     } else {
@@ -96,11 +98,11 @@ pub fn on_key(st: State, ev: &web_sys::KeyboardEvent) {
     let code = ev.code();
     if let Some(&tool) = ALL.iter().find(|t| t.key().0 == code) {
         ev.prevent_default();
-        run(st, tool);
+        run(st, t, tool);
     }
 }
 
-fn run(st: State, tool: Tool) {
+fn run(st: State, t: Typing, tool: Tool) {
     // What is inserted is typed in the script: the panel, when it opened
     // over it, steps aside.
     if INSERT.contains(&tool) {
@@ -108,8 +110,11 @@ fn run(st: State, tool: Tool) {
     }
     match tool {
         Tool::Scene => new_scene(st),
-        Tool::Action => new_beat(st, "", 0),
-        Tool::Character => new_beat(st, "PERSONNAGE", 10),
+        Tool::Action | Tool::Character => {
+            if let Some(id) = empty_beat(st) {
+                super::typing::write_in(st, t, id, tool == Tool::Character);
+            }
+        }
         Tool::Transition => new_beat(st, "COUPE SUR :", 11),
         Tool::Parenthetical => in_beat(st, "\n()", 1),
         Tool::Dialogue => in_beat(st, "\n", 0),
@@ -136,17 +141,29 @@ pub(super) fn area(id: u64) -> Option<web_sys::HtmlTextAreaElement> {
     document().query_selector(&format!("textarea[data-beat=\"{id}\"]")).ok()??.dyn_into().ok()
 }
 
+/// The heading of the scene `id`.
+pub(super) fn title_input(id: u64) -> Option<web_sys::HtmlInputElement> {
+    let title = document().query_selector(&format!("#{} input.scene-title", storage::dom_id(id)));
+    title.ok()??.dyn_into().ok()
+}
+
 /// Types `text` where the caret of `el` is, as the reader would, so that the
 /// shared story gets the edit and undo takes it back; then selects its last
 /// `selected` UTF-16 units, or with `selected` 0 leaves the caret `back`
 /// units before its end.
-fn type_in(el: &web_sys::HtmlTextAreaElement, text: &str, selected: u32, back: u32) {
-    _ = el.focus();
+fn type_in(el: &impl Editable, text: &str, selected: u32, back: u32) {
+    _ = el.unchecked_ref::<web_sys::HtmlElement>().focus();
     if let Ok(doc) = document().dyn_into::<web_sys::HtmlDocument>() {
         _ = doc.exec_command_with_show_ui_and_value("insertText", false, text);
     }
-    let end = el.selection_end().ok().flatten().unwrap_or(0);
-    _ = el.set_selection_range(end - selected - back, end - back);
+    let end = el.selection().map_or(0, |s| s.1);
+    el.select(end - selected - back, end - back);
+}
+
+/// The same over the UTF-16 units `over`.
+pub(super) fn type_over(el: &impl Editable, over: std::ops::Range<u32>, text: &str, selected: u32, back: u32) {
+    el.select(over.start, over.end);
+    type_in(el, text, selected, back);
 }
 
 /// A new scene after the one the reader is in, its heading ready to type.
@@ -156,8 +173,7 @@ fn new_scene(st: State) {
     st.reveal(id);
     set_timeout(
         move || {
-            let title = document().query_selector(&format!("#{} input.scene-title", storage::dom_id(id)));
-            if let Some(input) = title.ok().flatten().and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+            if let Some(input) = title_input(id) {
                 _ = input.focus();
                 input.select();
             }
@@ -166,20 +182,23 @@ fn new_scene(st: State) {
     );
 }
 
+/// The beat the reader is in if nothing is written there, else a new one after it.
+fn empty_beat(st: State) -> Option<u64> {
+    let (scene, beat) = (current(st, Level::Scene)?, current(st, Level::Beat));
+    let blank = |id: &u64| st.story.with_untracked(|s| s.find(*id).is_some_and(|n| n.text.trim().is_empty()));
+    beat.filter(blank).or_else(|| st.edit(|s| s.add(Some(scene), beat)))
+}
+
 /// A new beat after the one the reader is in, holding `text` with its last
 /// `selected` characters selected, to type over.
 fn new_beat(st: State, text: &'static str, selected: u32) {
-    let Some(scene) = current(st, Level::Scene) else { return };
-    let beat = current(st, Level::Beat);
-    let Some(id) = st.edit(|s| s.add(Some(scene), beat)) else { return };
+    let Some(id) = empty_beat(st) else { return };
     st.reveal(id);
     set_timeout(
         move || {
             if let Some(el) = area(id) {
                 _ = el.focus();
-                if !text.is_empty() {
-                    type_in(&el, text, selected, 0);
-                }
+                type_in(&el, text, selected, 0);
             }
         },
         Duration::from_millis(60),
@@ -202,9 +221,7 @@ fn in_beat(st: State, text: &str, back: u32) {
 /// A new beat in which `name` speaks, the caret on its first line of dialogue.
 fn speak(st: State, name: String) {
     st.close_popup();
-    let Some(scene) = current(st, Level::Scene) else { return };
-    let beat = current(st, Level::Beat);
-    let Some(id) = st.edit(|s| s.add(Some(scene), beat)) else { return };
+    let Some(id) = empty_beat(st) else { return };
     st.reveal(id);
     set_timeout(
         move || {
@@ -224,9 +241,9 @@ fn duration(lines: usize) -> String {
 
 /// A button running `tool`, its shortcut beside it. It keeps the focus where
 /// it is, so that what it inserts goes where the caret stands.
-fn tool_button(st: State, tool: Tool) -> impl IntoView {
+fn tool_button(st: State, t: Typing, tool: Tool) -> impl IntoView {
     view! {
-        <button class="tool" on:mousedown=|ev| ev.prevent_default() on:click=move |_| run(st, tool)>
+        <button class="tool" on:mousedown=|ev| ev.prevent_default() on:click=move |_| run(st, t, tool)>
             <span>{tool.label()}</span>
             <kbd>{tool.shortcut()}</kbd>
         </button>
@@ -235,10 +252,14 @@ fn tool_button(st: State, tool: Tool) -> impl IntoView {
 
 #[component]
 pub fn Insert() -> impl IntoView {
-    let st = expect_context::<State>();
+    let (st, t) = (expect_context::<State>(), expect_context::<Typing>());
     view! {
-        {INSERT.map(|t| tool_button(st, t)).collect_view()}
-        {tool_button(st, Tool::Comment)}
+        {INSERT.map(|tool| tool_button(st, t, tool)).collect_view()}
+        {tool_button(st, t, Tool::Comment)}
+        <p class="hint">
+            "En écrivant, "<kbd>"Entrée"</kbd>" passe à la suite et "<kbd>"Tab"</kbd>
+            " donne la parole. Taper « int. » ou « ext. » ouvre une scène. "<kbd>"Maj+Entrée"</kbd>" va seulement à la ligne."
+        </p>
     }
 }
 

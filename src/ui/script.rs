@@ -134,7 +134,7 @@ fn Scene(id: u64) -> impl IntoView {
                     on:dragstart=move |ev| dnd::start(st, id, &ev) on:dragend=move |_| dnd::end(st)>
                     {label}
                 </span>
-                {field::line(st, Field::Title(id), "title scene-title", "Titre de la scène")}
+                {field::heading(st, id)}
                 {more(st, id)}
             </div>
             {variants(st, id)}
@@ -225,6 +225,13 @@ fn Beat(id: u64) -> impl IntoView {
                 fountain::elements(t).iter().any(|(class, _)| !class.is_empty()) || !scenar::engine::marks(t).is_empty()
             })
     };
+    // A speech is written where the page sets it.
+    let t = expect_context::<super::typing::Typing>();
+    let speech = move || match (editing.get() || t.naming(id)) && text.with(|t| !t.trim().contains("\n\n")) {
+        true if t.naming(id) => " speech naming",
+        true if text.with(|t| fountain::layout(t) == "dialogue") => " speech",
+        _ => "",
+    };
     let changed = RwSignal::new(false);
     // What the mirrors mark: the lit occurrences, the speeches of the
     // character followed and the passages commented.
@@ -255,7 +262,7 @@ fn Beat(id: u64) -> impl IntoView {
             </div>
             <div
                 class=move || {
-                    format!("grow{}{}", if page() { " page" } else { "" }, if st.is_selected(id) { " sel" } else { "" })
+                    format!("grow{}{}{}", speech(), if page() { " page" } else { "" }, if st.is_selected(id) { " sel" } else { "" })
                 }
                 on:focusin=move |_| editing.set(true)
                 on:focusout=move |_| editing.set(false)
@@ -270,6 +277,7 @@ fn Beat(id: u64) -> impl IntoView {
                 }}
                 <div class="mirror" aria-hidden="true">{move || marked(&text.get(), &marks())}</div>
                 {field::area(st, id)}
+                {super::typing::menu(st, t, Field::Text(id), move || text.get())}
                 <div class="mirror carets" aria-hidden="true">{move || carets(&text.get(), &cursors.get())}</div>
                 // As in Google Docs: in the margin of the beat one is in, the way
                 // to comment what is selected; the press keeps the selection.

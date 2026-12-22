@@ -222,6 +222,11 @@ pub fn export_fountain(story: &Story) -> Result<(), JsValue> {
     download(&text, "text/plain", &format!("{}.fountain", file_stem(&story.title)))
 }
 
+/// Downloads the script for Final Draft, `<title>.fdx`.
+pub fn export_fdx(story: &Story) -> Result<(), JsValue> {
+    download(&scenar::fdx::to_fdx(story), "application/xml", &format!("{}.fdx", file_stem(&story.title)))
+}
+
 /// Downloads the script as a PDF in the standard format, `<title>.pdf`,
 /// `subtitle` under the title on its first page; for a `speaker`, their
 /// lines highlighted, `<title>-<speaker>.pdf`.

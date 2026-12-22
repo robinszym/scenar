@@ -7,11 +7,12 @@ use leptos::prelude::*;
 use scenar::shared::{Field, Splice};
 use wasm_bindgen::JsCast;
 
+use super::typing::{self, Typing};
 use crate::link::{byte_of, unit_of};
 use crate::state::State;
 
 /// What a text input and a text area share.
-trait Editable: JsCast + Clone {
+pub(super) trait Editable: JsCast + Clone {
     fn text(&self) -> String;
     fn set_text(&self, text: &str);
     fn selection(&self) -> Option<(u32, u32)>;
@@ -101,20 +102,55 @@ pub fn line(st: State, field: Field, class: &'static str, label: &'static str) -
     view! { <input class=class aria-label=label node_ref=node prop:readOnly=st.reader on:input=move |_| typed()/> }
 }
 
+/// The heading of the scene `id`, finished as it is typed.
+pub fn heading(st: State, id: u64) -> impl IntoView {
+    let node = NodeRef::<leptos::html::Input>::new();
+    let typed = bind(st, Field::Title(id), move || node.get());
+    let t = expect_context::<Typing>();
+    let refresh = move || {
+        if !st.reader {
+            typing::refresh_heading(st, t, id);
+        }
+    };
+    view! {
+        <input class="title scene-title" aria-label="Titre de la scène" placeholder="INT. LIEU - MOMENT" autocomplete="off"
+            node_ref=node prop:readOnly=st.reader
+            on:input=move |_| { typed(); refresh(); }
+            on:focus=move |_| refresh()
+            on:blur=move |ev| if !typing::still(&ev) { t.leave() }
+            on:keydown=move |ev| typing::on_heading_key(st, t, id, &ev)/>
+        {typing::menu(st, t, Field::Title(id), String::new)}
+    }
+}
+
 /// The text area of a beat.
 pub fn area(st: State, id: u64) -> impl IntoView {
     let node = NodeRef::<leptos::html::Textarea>::new();
     let typed = bind(st, Field::Text(id), move || node.get());
+    let t = expect_context::<Typing>();
+    let refresh = move || {
+        if !st.reader {
+            typing::refresh(st, t, id);
+        }
+    };
     view! {
         <textarea
             rows="1"
             aria-label="Texte du beat"
-            placeholder="Écris le beat."
+            placeholder=move || match (st.reader, t.naming(id)) {
+                (true, _) => "",
+                (_, true) => "Qui parle ?",
+                _ => "Écris, ou Entrée pour choisir",
+            }
             data-beat=id.to_string()
             prop:readOnly=st.reader
             node_ref=node
-            on:input=move |_| typed()
+            on:input=move |_| { typed(); refresh(); }
+            on:focus=move |_| refresh()
+            on:blur=move |ev| if !typing::still(&ev) { t.leave() }
+            on:keyup=move |ev| if typing::moved(t, &ev) { refresh() }
             on:keydown=move |ev| {
+                typing::on_key(st, t, id, &ev);
                 let back = ev.key() == "Backspace";
                 if (back || ev.key() == "Delete") && !st.reader && node.get().is_some_and(|el| el.value().is_empty()) {
                     ev.prevent_default();
@@ -122,6 +158,7 @@ pub fn area(st: State, id: u64) -> impl IntoView {
                 }
             }
             on:click=move |_| {
+                refresh();
                 if let Some(el) = node.get()
                     && let Some((start, end)) = el.selection()
                     && start == end

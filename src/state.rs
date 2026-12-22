@@ -846,10 +846,13 @@ impl State {
     }
 
     /// Replaces the story by one read from a file, Scenar's JSON or a
-    /// `.fountain` screenplay: on a link, for everyone on it.
+    /// `.fountain` or `.fdx` screenplay: on a link, for everyone on it.
     pub fn replace(&self, name: &str, text: &str) {
-        let read = if name.to_lowercase().ends_with(".fountain") {
+        let name = name.to_lowercase();
+        let read = if name.ends_with(".fountain") {
             Ok(Story::from_fountain(text, storage::per_paragraph()))
+        } else if name.ends_with(".fdx") {
+            scenar::fdx::from_fdx(text, storage::per_paragraph())
         } else {
             Story::from_json(text)
         };
