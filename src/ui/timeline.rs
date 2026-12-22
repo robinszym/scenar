@@ -46,7 +46,7 @@ pub fn kept(st: State) -> impl IntoView {
                     {move || if st.example.get() {
                         "Exemple : connecte-toi pour écrire tes scénarios. Ce que tu changes ici n'est pas gardé."
                     } else {
-                        "Brouillon : il ne vit que dans ce navigateur."
+                        "Il est enregistré sur le serveur dès que tu écris, pour le retrouver de partout."
                     }}
                 </span>
             </div>

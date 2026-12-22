@@ -331,6 +331,26 @@ impl State {
                     if !st.example.get() {
                         story.with(storage::save)
                     }
+                });
+                // A story is always on the server, to be written from anywhere:
+                // once there is something written, it gets its link.
+                let publishing = StoredValue::new(false);
+                Effect::new(move |_| {
+                    // `None` while asking who signed in; then `Some(None)` is signed out,
+                    // who sees the example and keeps nothing.
+                    let Some(me) = st.me.get() else { return };
+                    if me == Some(None) || st.example.get() || publishing.get_value() {
+                        return;
+                    }
+                    let written = story.with(|s| {
+                        s.live().iter().any(|n| s.find(n.id).is_some_and(|n| !n.text.trim().is_empty()))
+                            && scenar::fountain::to_fountain(s)
+                                != scenar::fountain::to_fountain(&scenar::example::kerlaz())
+                    });
+                    if written {
+                        publishing.set_value(true);
+                        st.publish();
+                    }
                 })
             }
             Some(id) => {
@@ -516,12 +536,15 @@ impl State {
     /// Keeps the draft on the server under a new link, then opens it; the
     /// draft starts over blank.
     pub fn publish(&self) {
+        let st = *self;
         let update = self.shared.with_value(Shared::encode);
         let title = self.story.with_untracked(|s| s.title.clone());
         leptos::task::spawn_local(async move {
-            match link::create(update.clone()).await {
+            match link::create(update).await {
                 Ok(id) => {
-                    storage::keep_copy(&id, &update);
+                    // What was typed while the link was made comes along: the
+                    // copy kept here merges into the link when it opens.
+                    storage::keep_copy(&id, &st.shared.with_value(Shared::encode));
                     storage::remember(&id, &title);
                     storage::save(&Story::blank());
                     storage::go(&format!("/{id}"));
@@ -779,9 +802,7 @@ impl State {
     /// on the draft, leaving the link as it is.
     pub fn reset(&self) {
         if self.link.is_some() {
-            if storage::confirm(
-                "Ouvrir un brouillon vierge ? Le lien partagé reste tel quel ; ton brouillon local sera vidé.",
-            ) {
+            if storage::confirm("Commencer un nouveau scénario ? Celui-ci reste sur son lien, tel quel.") {
                 storage::save(&Story::blank());
                 storage::go("/");
             }
